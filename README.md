@@ -255,13 +255,18 @@ Three tabs:
 |---------|-------|
 | Formats | JPEG, PNG, GIF, WebP |
 | Max file size | 5 MB |
-| Min dimensions | 200×200 px |
+| Min dimensions | 100×100 px |
 | Recommended aspect | 4:3 or square; hand view crops with `object-fit: cover` |
 | Server-side resize/compress | None (kept simple) |
 
 Anything outside these rules is rejected with a 400. Files are stored under
 `STORAGE_DIR` with a random 32-hex name and `.<ext>`; the database stores the
 public URL (`/static/uploads/memes/...`) only.
+
+URL imports accept only public HTTPS destinations. The backend rejects
+loopback, private, link-local, metadata and other non-public addresses on the
+initial request and every redirect, then validates and stores the downloaded
+image locally. External image URLs are never served directly to players.
 
 ---
 

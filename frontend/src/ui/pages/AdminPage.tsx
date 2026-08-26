@@ -536,7 +536,6 @@ const MemeModal: React.FC<{
   const [files, setFiles] = useState<File[]>([]);
   const [filePreviewUrl, setFilePreviewUrl] = useState("");
   const [imageUrl, setImageUrl] = useState(mode === "replace" ? "" : meme?.imageUrl ?? "");
-  const [keepExternal, setKeepExternal] = useState(false);
   const [title, setTitle] = useState(meme?.title ?? "");
   const [tagIds, setTagIds] = useState<string[]>(meme?.tagIds ?? []);
   const [isActive, setIsActive] = useState(meme?.isActive ?? true);
@@ -605,14 +604,14 @@ const MemeModal: React.FC<{
           if (!failed) onClose();
           return;
         }
-        const created = await admin.createMemeFromURL({ imageUrl: imageUrl.trim(), title: title.trim(), language: "ru", tagIds, keepExternal });
+        const created = await admin.createMemeFromURL({ imageUrl: imageUrl.trim(), title: title.trim(), language: "ru", tagIds });
         onCreated(created);
         onClose();
       } else if (mode === "replace" && meme) {
         const updated =
           source === "file"
             ? await admin.replaceMemeImageFromFile(meme.id, { file: requireFile(file) })
-            : await admin.replaceMemeImageFromURL(meme.id, { imageUrl: imageUrl.trim(), keepExternal });
+            : await admin.replaceMemeImageFromURL(meme.id, { imageUrl: imageUrl.trim() });
         onUpdated(updated);
         onClose();
       } else if (meme) {
@@ -680,10 +679,7 @@ const MemeModal: React.FC<{
                   <label className="field-label">Ссылка на картинку</label>
                   <input className="field-input" type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} />
                 </div>
-                <label className="admin-inline-check">
-                  <input type="checkbox" checked={keepExternal} onChange={(e) => setKeepExternal(e.target.checked)} />
-                  Не скачивать, оставить внешнюю ссылку
-                </label>
+                <p className="field-help">HTTPS-изображение будет проверено и сохранено в локальном хранилище.</p>
               </>
             )}
             {mode !== "replace" && (

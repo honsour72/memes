@@ -426,11 +426,10 @@ func (a *Admin) listMemes(w http.ResponseWriter, r *http.Request) {
 }
 
 type createMemeJSON struct {
-	Title        string   `json:"title"`
-	ImageURL     string   `json:"imageUrl"`
-	Language     string   `json:"language"`
-	TagIDs       []string `json:"tagIds"`
-	KeepExternal bool     `json:"keepExternal"`
+	Title    string   `json:"title"`
+	ImageURL string   `json:"imageUrl"`
+	Language string   `json:"language"`
+	TagIDs   []string `json:"tagIds"`
 }
 
 type ingestedImage struct {
@@ -479,7 +478,7 @@ func (a *Admin) createMeme(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
-		img, err := a.imageFromJSON(ctx, body.ImageURL, body.KeepExternal, "")
+		img, err := a.imageFromJSON(ctx, body.ImageURL, "")
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -534,18 +533,15 @@ func (a *Admin) imageFromRequest(ctx context.Context, r *http.Request, excludeMe
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			return ingestedImage{}, errors.New("invalid JSON")
 		}
-		return a.imageFromJSON(ctx, body.ImageURL, body.KeepExternal, excludeMemeID)
+		return a.imageFromJSON(ctx, body.ImageURL, excludeMemeID)
 	default:
 		return ingestedImage{}, errors.New("use multipart/form-data or application/json")
 	}
 }
 
-func (a *Admin) imageFromJSON(ctx context.Context, imageURL string, keepExternal bool, excludeMemeID string) (ingestedImage, error) {
+func (a *Admin) imageFromJSON(ctx context.Context, imageURL, excludeMemeID string) (ingestedImage, error) {
 	if imageURL == "" {
 		return ingestedImage{}, errors.New("imageUrl required")
-	}
-	if keepExternal {
-		return ingestedImage{URL: imageURL}, nil
 	}
 	reader, size, err := fetchURL(ctx, imageURL)
 	if err != nil {
@@ -695,27 +691,6 @@ func (a *Admin) ingestImage(ctx context.Context, src io.Reader, hintSize int64, 
 
 func isDuplicateImageError(err error) bool {
 	return err != nil && (strings.Contains(err.Error(), "memes_image_sha256_key") || strings.Contains(err.Error(), "duplicate key"))
-}
-
-func fetchURL(ctx context.Context, url string) (io.ReadCloser, int64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, 0, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	if resp.ContentLength > maxUploadBytes {
-		resp.Body.Close()
-		return nil, 0, errors.New("remote file too large")
-	}
-	return resp.Body, resp.ContentLength, nil
 }
 
 func (a *Admin) deleteMeme(w http.ResponseWriter, r *http.Request, id string) {

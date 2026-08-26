@@ -127,7 +127,6 @@ export async function createMemeFromURL(input: {
   title?: string;
   language?: string;
   tagIds?: string[];
-  keepExternal?: boolean;
 }): Promise<AdminMeme> {
   const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/memes`, {
     ...adminFetchOptions,
@@ -152,7 +151,7 @@ export async function replaceMemeImageFromFile(id: string, input: { file: File }
   return body.meme;
 }
 
-export async function replaceMemeImageFromURL(id: string, input: { imageUrl: string; keepExternal?: boolean }): Promise<AdminMeme> {
+export async function replaceMemeImageFromURL(id: string, input: { imageUrl: string }): Promise<AdminMeme> {
   const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/memes/${id}/image`, {
     ...adminFetchOptions,
     method: "PATCH",
