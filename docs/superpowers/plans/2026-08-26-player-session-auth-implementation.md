@@ -266,7 +266,7 @@ git commit -m "feat: persist player sessions and match host"
 - `joinMatchResponse` получает `PlayerToken string json:"playerToken"`
 - `POST /api/v1/matches` возвращает тот же session-response, что и join
 
-- [ ] **Шаг 1: написать failing-тест create с host-сессией**
+- [x] **Шаг 1: написать failing-тест create с host-сессией**
 
 ```go
 body := `{"displayName":"Alice","maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","situationTagMode":"any"}`
@@ -279,19 +279,19 @@ if resp.PlayerToken == "" || resp.Player.DisplayName != "Alice" {
 
 Добавить отдельный тест `displayName` из пробелов → `400`.
 
-- [ ] **Шаг 2: написать failing-тест join, который сохраняет hash, но возвращает raw token**
+- [x] **Шаг 2: написать failing-тест join, который сохраняет hash, но возвращает raw token**
 
 SQLMock проверяет, что INSERT игрока получает `[]byte` длиной 32, а JSON содержит raw `playerToken`, декодируемый в 32 байта.
 
 Отдельный тест вызывает неуспешный join через полный router и проверяет, что `broadcastState` не запускается. Для этого `handleJoinMatch` возвращает `true` только после успешной записи JSON, а router вызывает broadcast только при `true`.
 
-- [ ] **Шаг 3: подтвердить RED**
+- [x] **Шаг 3: подтвердить RED**
 
 Выполнить: `cd backend && go test ./internal/httpapi -run 'Test(CreateMatch_WithHostSession|CreateMatch_EmptyDisplayName|JoinMatch_ReturnsPlayerSession)' -v`
 
 Ожидается: `FAIL`, потому что API ещё возвращает только матч или игрока без токена.
 
-- [ ] **Шаг 4: реализовать общий session-response**
+- [x] **Шаг 4: реализовать общий session-response**
 
 ```go
 type playerSessionResponse struct {
@@ -303,13 +303,13 @@ type playerSessionResponse struct {
 
 Create и join вызывают `playersession.New()`, передают hash в store и добавляют raw token только в успешный ответ. Ошибки не должны логировать raw token. `handleJoinMatch` возвращает признак успеха, чтобы failed join не создавал broadcast.
 
-- [ ] **Шаг 5: проверить GREEN и regression create/join**
+- [x] **Шаг 5: проверить GREEN и regression create/join**
 
 Выполнить: `cd backend && go test ./internal/httpapi -run 'Test(CreateMatch|JoinMatch)' -v`
 
 Ожидается: все create/join-тесты проходят после обновления старых expectations на транзакцию и `displayName`.
 
-- [ ] **Шаг 6: зафиксировать задачу**
+- [x] **Шаг 6: зафиксировать задачу**
 
 ```bash
 git add backend/internal/httpapi/httpapi.go backend/internal/httpapi/httpapi_test.go

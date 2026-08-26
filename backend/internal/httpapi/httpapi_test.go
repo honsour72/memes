@@ -3,6 +3,8 @@ package httpapi
 import (
 	"bytes"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -165,7 +167,7 @@ func TestCreateMatch_MaxPlayersTooLow(t *testing.T) {
 	}
 	defer db.Close()
 	app := NewAppWithGame(db)
-	body := `{"maxPlayers":1,"cardHandSize":6,"limitType":"situations","situationLimit":15,"winnerMode":"leader_only"}`
+	body := `{"displayName":"Alice","maxPlayers":1,"cardHandSize":6,"limitType":"situations","situationLimit":15,"winnerMode":"leader_only"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -182,7 +184,7 @@ func TestCreateMatch_MaxPlayersTooHigh(t *testing.T) {
 	}
 	defer db.Close()
 	app := NewAppWithGame(db)
-	body := `{"maxPlayers":20,"cardHandSize":6,"limitType":"situations","situationLimit":15,"winnerMode":"leader_only"}`
+	body := `{"displayName":"Alice","maxPlayers":20,"cardHandSize":6,"limitType":"situations","situationLimit":15,"winnerMode":"leader_only"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -199,7 +201,7 @@ func TestCreateMatch_InvalidWinnerMode(t *testing.T) {
 	}
 	defer db.Close()
 	app := NewAppWithGame(db)
-	body := `{"maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":15,"winnerMode":"leader_and_vote"}`
+	body := `{"displayName":"Alice","maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":15,"winnerMode":"leader_and_vote"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -217,6 +219,7 @@ func TestCreateMatch_WithSeparateTagModes(t *testing.T) {
 	defer db.Close()
 
 	now := time.Now()
+	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO matches \(code, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode\)`).
 		WithArgs(sqlmock.AnyArg(), 4, 6, sqlmock.AnyArg(), sqlmock.AnyArg(), "leader_only", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "any").
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -224,9 +227,18 @@ func TestCreateMatch_WithSeparateTagModes(t *testing.T) {
 			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids",
 			"meme_tag_ids", "situation_tag_ids", "situation_tag_mode", "created_at",
 		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{tag-old}", "{tag-meme}", "{tag-sit}", "any", now))
+	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
+		WithArgs("match-1", "Alice", byteSliceLength(32), 1).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
+		}).AddRow("player-1", "match-1", "Alice", 1, 0, true, "{}", now))
+	mock.ExpectExec(`UPDATE matches SET host_player_id = \$1 WHERE id = \$2`).
+		WithArgs("player-1", "match-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	app := NewAppWithGame(db)
-	body := `{"maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","memeTagIds":["tag-meme"],"situationTagIds":["tag-sit"],"situationTagMode":"any"}`
+	body := `{"displayName":"Alice","maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","memeTagIds":["tag-meme"],"situationTagIds":["tag-sit"],"situationTagMode":"any"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -236,14 +248,184 @@ func TestCreateMatch_WithSeparateTagModes(t *testing.T) {
 		t.Fatalf("POST /api/v1/matches: want 201, got %d body %q", w.Code, w.Body.String())
 	}
 	var resp struct {
-		MemeTagIDs       []string `json:"memeTagIds"`
-		SituationTagMode string   `json:"situationTagMode"`
+		Match struct {
+			MemeTagIDs       []string `json:"memeTagIds"`
+			SituationTagMode string   `json:"situationTagMode"`
+		} `json:"match"`
 	}
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(resp.MemeTagIDs) != 1 || resp.MemeTagIDs[0] != "tag-meme" || resp.SituationTagMode != "any" {
+	if len(resp.Match.MemeTagIDs) != 1 || resp.Match.MemeTagIDs[0] != "tag-meme" || resp.Match.SituationTagMode != "any" {
 		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestCreateMatch_WithHostSession(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	now := time.Now()
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO matches .*RETURNING id, code, status, game_started_at, host_player_id`).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
+			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
+			"situation_tag_ids", "situation_tag_mode", "created_at",
+		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
+		WithArgs("match-1", "Alice", byteSliceLength(32), 1).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
+		}).AddRow("player-1", "match-1", "Alice", 1, 0, true, "{}", now))
+	mock.ExpectExec(`UPDATE matches SET host_player_id = \$1 WHERE id = \$2`).
+		WithArgs("player-1", "match-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	app := NewAppWithGame(db)
+	body := `{"displayName":"Alice","maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","situationTagMode":"any"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("POST /api/v1/matches: got %d body %q, want 201", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Match struct {
+			Code string `json:"code"`
+		} `json:"match"`
+		Player struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"displayName"`
+		} `json:"player"`
+		PlayerToken string `json:"playerToken"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode create response: %v", err)
+	}
+	decodedToken, err := base64.RawURLEncoding.DecodeString(resp.PlayerToken)
+	if err != nil || len(decodedToken) != 32 {
+		t.Fatalf("playerToken is not a 32-byte base64url token: %q, %v", resp.PlayerToken, err)
+	}
+	if resp.Match.Code != "ABC12345" || resp.Player.ID != "player-1" || resp.Player.DisplayName != "Alice" {
+		t.Fatalf("unexpected create response: %+v", resp)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestCreateMatch_EmptyDisplayName(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	app := NewAppWithGame(db)
+	body := `{"displayName":"   ","maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","situationTagMode":"any"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("empty displayName: got %d body %q, want 400", w.Code, w.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("empty displayName touched database: %v", err)
+	}
+}
+
+func TestJoinMatch_ReturnsPlayerSession(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	now := time.Now()
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id.*FROM matches WHERE code = \$1`).
+		WithArgs("ABC12345").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
+			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
+			"situation_tag_ids", "situation_tag_mode", "created_at",
+		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, "player-1", 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM players WHERE match_id = \$1 AND is_active = TRUE`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
+		WithArgs("match-1", "Bob", byteSliceLength(32)).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
+		}).AddRow("player-2", "match-1", "Bob", 2, 0, true, "{}", now))
+
+	app := NewAppWithGame(db)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/ABC12345/join", bytes.NewBufferString(`{"displayName":"Bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.handleJoinMatch(w, req, "ABC12345")
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("join: got %d body %q, want 201", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Player struct {
+			ID string `json:"id"`
+		} `json:"player"`
+		PlayerToken string `json:"playerToken"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode join response: %v", err)
+	}
+	decodedToken, err := base64.RawURLEncoding.DecodeString(resp.PlayerToken)
+	if err != nil || len(decodedToken) != 32 {
+		t.Fatalf("join playerToken is not a 32-byte base64url token: %q, %v", resp.PlayerToken, err)
+	}
+	if resp.Player.ID != "player-2" {
+		t.Fatalf("join player: got %q, want player-2", resp.Player.ID)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestJoinMatch_FailureDoesNotBroadcast(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id.*FROM matches WHERE code = \$1`).
+		WithArgs("MISSING").
+		WillReturnError(sql.ErrNoRows)
+
+	app := NewAppWithGame(db)
+	client := app.Hub.Subscribe("MISSING", "")
+	defer client.Unsubscribe()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/MISSING/join", bytes.NewBufferString(`{"displayName":"Bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("failed join: got %d body %q, want 404", w.Code, w.Body.String())
+	}
+	select {
+	case payload := <-client.SendChan():
+		t.Fatalf("failed join broadcast payload %q", payload)
+	case <-time.After(100 * time.Millisecond):
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("expectations: %v", err)
@@ -257,7 +439,7 @@ func TestCreateMatch_InvalidSituationTagMode(t *testing.T) {
 	}
 	defer db.Close()
 	app := NewAppWithGame(db)
-	body := `{"maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","situationTagMode":"strict"}`
+	body := `{"displayName":"Alice","maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","situationTagMode":"strict"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -274,7 +456,7 @@ func TestCreateMatch_OnlySelectedSituationTagsRequireSelection(t *testing.T) {
 	}
 	defer db.Close()
 	app := NewAppWithGame(db)
-	body := `{"maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","situationTagMode":"only_selected","situationTagIds":[]}`
+	body := `{"displayName":"Alice","maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","situationTagMode":"only_selected","situationTagIds":[]}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -367,4 +549,11 @@ func TestSuggestSituation_RequiresText(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("POST /api/v1/suggestions empty situation: want 400, got %d", w.Code)
 	}
+}
+
+type byteSliceLength int
+
+func (want byteSliceLength) Match(value driver.Value) bool {
+	b, ok := value.([]byte)
+	return ok && len(b) == int(want)
 }
