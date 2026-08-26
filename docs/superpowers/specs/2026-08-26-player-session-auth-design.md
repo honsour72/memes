@@ -1,53 +1,53 @@
-# Player Session Authentication Design
+# Дизайн аутентификации игровых сессий
 
-**Date:** 2026-08-26
+**Дата:** 2026-08-26
 
-**Status:** Approved in chat on 2026-08-26
+**Статус:** утверждён в чате 2026-08-26
 
-## Goal
+## Цель
 
-Replace the public `playerId` credential with an unguessable per-player session token and give the match creator a stable host role. Knowing an invite code must be sufficient only to read public match state and join as a new player; it must not allow a caller to impersonate an existing player, read another hand, or perform privileged match actions.
+Заменить публичный идентификатор `playerId`, используемый как credential, на непредсказуемый токен сессии игрока и закрепить за создателем матча постоянную роль организатора. Знание кода приглашения должно позволять только прочитать публичное состояние матча и присоединиться новым игроком. Оно не должно позволять выдать себя за существующего игрока, увидеть чужую руку или выполнить привилегированное действие.
 
-## Scope
+## Объём
 
-This design covers:
+Этот дизайн описывает:
 
-- atomic creation of a match and its host player;
-- issuance, storage, and verification of player session tokens;
-- authorization of REST match actions;
-- authenticated personalized state over REST and WebSocket;
-- public read-only table-view subscriptions;
-- automatic host transfer when the host leaves;
-- browser persistence of a per-match player session;
-- replacement of the current `playerId` query parameter and `X-Player-ID` header.
+- атомарное создание матча вместе с игроком-организатором;
+- выпуск, хранение и проверку токенов игровых сессий;
+- авторизацию REST-действий матча;
+- персонализированное состояние через REST и WebSocket;
+- публичные read-only подписки экранного режима;
+- автоматическую передачу роли организатора при его выходе;
+- сохранение сессии игрока в браузере;
+- отказ от query-параметра `playerId` и заголовка `X-Player-ID`.
 
-The following decisions remain separate: joining after a match has started, self-voting and submission anonymity, content deletion policy, external-image policy, visual redesign, and production topology.
+Отдельными решениями остаются: подключение после старта матча, возможность голосовать за себя и анонимность заявок, политика удаления контента, политика внешних изображений, визуальный редизайн и production-топология.
 
-## Terminology
+## Термины
 
-- **Player ID:** public UUID used in state DTOs, scoreboards, submissions, and target-player routes. It is never accepted as proof of identity.
-- **Player token:** 32 cryptographically random bytes encoded as unpadded base64url. The raw token is returned only when the player session is created.
-- **Token hash:** SHA-256 digest of the raw player token stored in PostgreSQL. Logs, events, and API errors must never contain the raw token.
-- **Host:** the player referenced by `matches.host_player_id`. The host manages the room; the rotating round leader still controls winner selection.
-- **Table client:** an unauthenticated, read-only WebSocket subscriber that never receives a player hand.
+- **Идентификатор игрока:** публичный UUID, используемый в DTO состояния, таблице результатов, заявках и маршрутах с целевым игроком. Он никогда не принимается как доказательство личности.
+- **Токен игрока:** 32 криптографически случайных байта в формате base64url без padding. Исходный токен возвращается только при создании игровой сессии.
+- **Хеш токена:** SHA-256 от исходного токена, хранящийся в PostgreSQL. Исходный токен не должен попадать в логи, события и ошибки API.
+- **Организатор:** игрок, на которого ссылается `matches.host_player_id`. Организатор управляет комнатой; сменяемый лидер раунда по-прежнему выбирает победителя.
+- **Экранный клиент:** неаутентифицированный read-only WebSocket-подписчик, который никогда не получает руку игрока.
 
-## Data Model
+## Модель данных
 
-The pre-release schema remains a single baseline migration, `backend/migrations/001_init.sql`.
+До первого релиза схема остаётся в одной базовой миграции `backend/migrations/001_init.sql`.
 
-`matches` gains:
+В `matches` добавляется:
 
 ```sql
 host_player_id UUID
 ```
 
-`players` gains:
+В `players` добавляется:
 
 ```sql
 session_token_hash BYTEA NOT NULL UNIQUE
 ```
 
-Because `players.match_id` references `matches.id`, the `matches.host_player_id` foreign key is added after the `players` table is created:
+Поскольку `players.match_id` ссылается на `matches.id`, внешний ключ `matches.host_player_id` добавляется после создания таблицы `players`:
 
 ```sql
 ALTER TABLE matches
@@ -55,21 +55,21 @@ ALTER TABLE matches
     FOREIGN KEY (host_player_id) REFERENCES players(id) ON DELETE SET NULL;
 ```
 
-The store must not expose a method that accepts a raw token and interpolates it into SQL. It hashes the decoded token in Go and performs an equality lookup by `session_token_hash`.
+Store не должен предоставлять метод, который подставляет исходный токен в SQL. Go-код декодирует токен, вычисляет его хеш и выполняет поиск по равенству `session_token_hash`.
 
-## Match Creation
+## Создание матча
 
-`POST /api/v1/matches` requires `displayName` in addition to match settings. The backend performs one database transaction:
+`POST /api/v1/matches` принимает `displayName` вместе с настройками матча. Backend выполняет одну транзакцию:
 
-1. generate the invite code;
-2. generate the host player token and its hash;
-3. insert the match with `host_player_id = NULL`;
-4. insert the host player with `join_order = 1`;
-5. update `matches.host_player_id` with the new player ID;
-6. commit;
-7. return the raw token once.
+1. генерирует код приглашения;
+2. генерирует токен организатора и его хеш;
+3. вставляет матч с `host_player_id = NULL`;
+4. вставляет организатора с `join_order = 1`;
+5. записывает идентификатор игрока в `matches.host_player_id`;
+6. фиксирует транзакцию;
+7. один раз возвращает исходный токен.
 
-The response is:
+Ответ:
 
 ```json
 {
@@ -79,90 +79,90 @@ The response is:
 }
 ```
 
-The creator counts toward `maxPlayers`. After creation, the frontend stores the session and opens the lobby. The invite URL is still available in the lobby and table view.
+Создатель учитывается в `maxPlayers`. После создания фронтенд сохраняет сессию и открывает лобби. Ссылка-приглашение остаётся доступной в лобби и экранном режиме.
 
-## Joining
+## Присоединение к матчу
 
-`POST /api/v1/matches/:code/join` remains public. On a successful new join, the backend generates a token, stores only its hash, and returns `match`, `player`, and `playerToken` using the same response shape as match creation.
+`POST /api/v1/matches/:code/join` остаётся публичным. При успешном присоединении нового игрока backend генерирует токен, сохраняет только его хеш и возвращает `match`, `player` и `playerToken` в том же формате, что и создание матча.
 
-Capacity checks and the insert must eventually be made atomic in the transactionality package. Whether a new player may join after the match starts is deliberately not decided by this authentication design.
+Проверка вместимости и вставка игрока будут атомарно объединены в пакете транзакционных исправлений. Возможность присоединиться после старта матча намеренно не определяется этим дизайном аутентификации.
 
-## HTTP Authentication
+## HTTP-аутентификация
 
-Authenticated requests use:
+Аутентифицированные запросы используют:
 
 ```http
 Authorization: Bearer <playerToken>
 ```
 
-An authentication helper:
+Аутентификационный компонент:
 
-1. requires one syntactically valid Bearer value;
-2. base64url-decodes it and requires exactly 32 bytes;
-3. hashes it with SHA-256;
-4. finds the player by hash;
-5. verifies that the player belongs to the match resolved from the route code;
-6. verifies that the player is active for gameplay actions;
-7. attaches the verified player to request context.
+1. требует ровно одно синтаксически корректное значение Bearer;
+2. декодирует base64url и требует ровно 32 байта;
+3. вычисляет SHA-256;
+4. находит игрока по хешу;
+5. проверяет принадлежность игрока матчу из route-кода;
+6. для игровых действий проверяет активность игрока;
+7. помещает проверенного игрока в контекст запроса.
 
-Missing or invalid credentials return `401`. A valid player session from another match or a player without the required role returns `403`. Tokens are compared using the fixed-length hash stored by PostgreSQL.
+Отсутствующие или некорректные credentials возвращают `401`. Действующий токен игрока из другого матча или отсутствие требуемой роли возвращают `403`. PostgreSQL сравнивает хеши фиксированной длины.
 
-Public `GET /api/v1/matches/:code` returns public match state without `myHand`. The same request with a valid Bearer token returns state personalized for the authenticated player. The `playerId` query parameter is removed and ignored rather than retained as a compatibility fallback.
+Публичный `GET /api/v1/matches/:code` возвращает состояние без `myHand`. Тот же запрос с действующим Bearer-токеном возвращает состояние, персонализированное для аутентифицированного игрока. Query-параметр `playerId` удаляется и игнорируется, а не сохраняется как fallback совместимости.
 
-## Authorization Matrix
+## Матрица авторизации
 
-| Operation | Required identity | Additional rule |
+| Операция | Требуемая идентификация | Дополнительное правило |
 |---|---|---|
-| Create match | Public | Creates and authenticates the host |
-| Join match | Public | Creates a distinct player session |
-| Read public state/history | Public | Never returns `myHand` |
-| Read personalized state | Active player token | Player must belong to route match |
-| Start match | Active host token | At least the configured number of players |
-| Kick player | Active host token | Host cannot kick self; self uses leave |
-| Skip round wait | Active host token | Applies to the current round only |
-| Submit meme | Active player token | Caller is derived from token and is not round leader |
-| Vote | Active player token | Caller is derived from token and is eligible to vote |
-| Leader pick | Active player token | Caller is current round leader |
-| Rate situation | Active player token | Situation and player must belong to the route match context |
-| Leave | Active player token | Deactivates the authenticated caller only |
+| Создать матч | Публичная | Создаёт и аутентифицирует организатора |
+| Присоединиться | Публичная | Создаёт отдельную сессию игрока |
+| Прочитать публичное состояние или историю | Публичная | Никогда не возвращает `myHand` |
+| Прочитать персонализированное состояние | Токен активного игрока | Игрок принадлежит матчу из маршрута |
+| Запустить матч | Токен активного организатора | Собрано настроенное количество игроков |
+| Исключить игрока | Токен активного организатора | Организатор не исключает себя, для этого используется выход |
+| Пропустить ожидание раунда | Токен активного организатора | Только для текущего раунда |
+| Отправить мем | Токен активного игрока | Игрок определяется по токену и не является лидером раунда |
+| Проголосовать | Токен активного игрока | Игрок определяется по токену и имеет право голоса |
+| Выбрать победителя | Токен активного игрока | Игрок является текущим лидером раунда |
+| Оценить ситуацию | Токен активного игрока | Ситуация и игрок относятся к контексту матча из маршрута |
+| Выйти | Токен активного игрока | Деактивируется только аутентифицированный игрок |
 
-Target player IDs and submission IDs remain request data, but the acting player ID always comes from authenticated context.
+Идентификаторы целевого игрока и заявки остаются входными данными запроса, но действующий игрок всегда определяется из аутентифицированного контекста.
 
-## Host Transfer
+## Передача роли организатора
 
-The host role does not rotate with the round leader. When the active host leaves, the same transaction that deactivates the player selects the lowest-`join_order` active player and stores that player in `matches.host_player_id`.
+Роль организатора не вращается вместе с ролью лидера раунда. Когда активный организатор выходит, та же транзакция, которая деактивирует игрока, выбирает активного игрока с минимальным `join_order` и записывает его в `matches.host_player_id`.
 
-If no active player remains, `host_player_id` becomes `NULL`. Existing match-completion behavior determines whether the match becomes completed or abandoned. A player cannot transfer host rights explicitly in MVP1.
+Если активных игроков не осталось, `host_player_id` становится `NULL`. Существующая логика завершения определяет, получает матч статус `completed` или `abandoned`. Явная передача роли другому игроку не входит в MVP1.
 
-## WebSocket Protocol
+## WebSocket-протокол
 
-The WebSocket URL no longer contains `playerId` or a token:
+WebSocket URL больше не содержит `playerId` или токен:
 
 ```text
 /api/v1/ws/match/:code
 ```
 
-Before upgrade, the server verifies that the match exists. After upgrade, the client must send one JSON subscribe frame within five seconds and before being added to the hub.
+До upgrade сервер проверяет существование матча. После upgrade клиент должен в течение пяти секунд отправить один JSON-фрейм подписки. До успешной проверки этого фрейма клиент не добавляется в hub.
 
-Authenticated player subscription:
+Подписка аутентифицированного игрока:
 
 ```json
 {"type":"subscribe","mode":"player","token":"base64url-token"}
 ```
 
-Public table subscription:
+Публичная экранная подписка:
 
 ```json
 {"type":"subscribe","mode":"table"}
 ```
 
-The first frame is limited to 4 KiB. A malformed frame, invalid token, cross-match token, extra authentication frame, or timeout closes the connection with a policy-violation close code. A table client is stored in the hub with no player identity and receives only public state. A player client is stored with the server-verified player ID and receives personalized state.
+Первый фрейм ограничен 4 КиБ. Некорректный фрейм, недействительный токен, токен другого матча, повторный аутентификационный фрейм или timeout закрывают соединение с кодом policy violation. Экранный клиент хранится в hub без идентификатора игрока и получает только публичное состояние. Игровой клиент хранится с проверенным сервером идентификатором игрока и получает персонализированное состояние.
 
-Tokens must not be included in structured logs, close reasons, metrics labels, or error payloads.
+Токены не включаются в структурированные логи, причины закрытия, labels метрик и тела ошибок.
 
-## Frontend Session Storage
+## Хранение сессии во фронтенде
 
-The frontend stores sessions under a new key, `meme-game-sessions`, as a map by normalized match code:
+Фронтенд сохраняет сессии под новым ключом `meme-game-sessions` в map по нормализованному коду матча:
 
 ```ts
 type StoredPlayerSession = {
@@ -171,66 +171,66 @@ type StoredPlayerSession = {
 };
 ```
 
-`localStorage` is preferred so a browser restart can restore the player. `sessionStorage` remains the fallback when local storage is unavailable. Existing `meme-game-player` values are not treated as authenticated sessions and are removed during migration of local state.
+Предпочтительно используется `localStorage`, чтобы восстановить игрока после перезапуска браузера. Если он недоступен, используется `sessionStorage`. Старые значения `meme-game-player` не считаются аутентифицированными сессиями и удаляются при миграции локального состояния.
 
-The API client accepts a `StoredPlayerSession` or token for authenticated calls. UI code may use `playerId` for presentation, but the server derives the acting player from the Bearer token.
+API-клиент принимает `StoredPlayerSession` или токен для аутентифицированных вызовов. UI может использовать `playerId` для отображения, но backend определяет действующего игрока по Bearer-токену.
 
-On WebSocket open, a player client sends the subscribe frame before accepting state. Table view sends the table subscribe frame. Reconnects reuse the stored token.
+После открытия WebSocket игровой клиент отправляет фрейм подписки до обработки состояния. Экранный режим отправляет экранный фрейм. При переподключении используется сохранённый токен.
 
-## Error and Recovery Behavior
+## Ошибки и восстановление
 
-- A `401` response clears the stored session for that match and returns the browser to the join page.
-- A `403` role error keeps the player session but displays the server error.
-- Failed match creation must leave neither a match nor a host player in the database.
-- Failed joins must not return a token and must not broadcast state.
-- Disconnecting a WebSocket never deactivates the player; explicit leave controls activity.
-- Token rotation and multi-device sharing of one player session are out of scope for MVP1.
+- Ответ `401` очищает сохранённую сессию этого матча и возвращает браузер на страницу входа.
+- Ошибка роли `403` сохраняет сессию игрока и показывает ошибку сервера.
+- Неуспешное создание матча не оставляет в базе ни матч, ни игрока-организатора.
+- Неуспешное присоединение не возвращает токен и не запускает broadcast.
+- Отключение WebSocket не деактивирует игрока; активность меняется только явным выходом.
+- Ротация токена и совместное использование одной игровой сессии на нескольких устройствах не входят в MVP1.
 
-## Security Properties
+## Гарантии безопасности
 
-After implementation:
+После реализации:
 
-- public player UUIDs cannot authorize actions;
-- a token for one match cannot read or mutate another match;
-- invite-code knowledge cannot reveal a hand;
-- host-only actions are independent of rotating leader status;
-- tokens do not appear in URLs or application logs;
-- table view remains public and read-only;
-- database storage does not contain reusable raw player tokens.
+- публичный UUID игрока не авторизует действия;
+- токен одного матча не читает и не изменяет другой матч;
+- знание кода приглашения не раскрывает руку;
+- права организатора не зависят от сменяемой роли лидера;
+- токены не попадают в URL и application logs;
+- экранный режим остаётся публичным и read-only;
+- база данных не хранит пригодные для повторного использования исходные токены.
 
-Storing the raw token in browser local storage leaves XSS as a credential-theft risk. MVP1 accepts this limited risk for a no-account party game; CSP, locally controlled image storage, and removal of browser bearer admin tokens are required before production deployment.
+Хранение исходного токена в `localStorage` оставляет XSS-риском кражу credential. Для party game без аккаунтов MVP1 принимает этот ограниченный риск; до production-деплоя обязательны CSP, хранение изображений под контролем сервиса и отказ от Bearer-токена администратора в браузере.
 
-## Testing Strategy
+## Стратегия тестирования
 
-Backend tests must cover:
+Backend-тесты должны проверять:
 
-- token generation produces valid, distinct 32-byte values;
-- only the hash is stored and lookup authenticates the correct player;
-- create-match rolls back if host creation fails;
-- missing, malformed, unknown, inactive, and cross-match tokens are rejected;
-- public state never includes `myHand`;
-- authenticated state includes only the caller's hand;
-- every mutation ignores spoofed public player IDs and uses authenticated context;
-- host-only actions reject non-host players;
-- leader-pick accepts the current leader even when that player is not host;
-- host transfer selects the earliest active player;
-- WS player and table subscribe modes receive the correct state;
-- WS invalid-token, timeout, oversized-frame, and cross-match cases close without hub subscription.
+- генерация создаёт корректные и различные 32-байтовые токены;
+- сохраняется только хеш, а lookup аутентифицирует правильного игрока;
+- создание матча откатывается при ошибке создания организатора;
+- отсутствующие, некорректные, неизвестные, неактивные и межматчевые токены отклоняются;
+- публичное состояние никогда не содержит `myHand`;
+- аутентифицированное состояние содержит только руку вызывающего игрока;
+- каждая мутация игнорирует подставленный публичный идентификатор и использует аутентифицированный контекст;
+- действия организатора отклоняются для обычных игроков;
+- выбор лидера разрешён текущему лидеру, даже если он не организатор;
+- роль организатора передаётся первому активному игроку;
+- игровые и экранные WS-подписки получают правильное состояние;
+- недействительный WS-токен, timeout, слишком большой фрейм и межматчевый токен закрывают соединение до подписки в hub.
 
-Frontend tests must cover:
+Frontend-тесты должны проверять:
 
-- create and join responses persist `{playerId, token}`;
-- authenticated fetches use `Authorization: Bearer` and never `X-Player-ID`;
-- personalized state no longer sends `playerId` in the URL;
-- WS sends the appropriate subscribe frame on every connection and reconnect;
-- a `401` clears only the affected match session;
-- table view never reads or sends a player token;
-- stale requests and subscriptions are cancelled when code or session changes.
+- ответы create и join сохраняют `{playerId, token}`;
+- аутентифицированные fetch-запросы используют `Authorization: Bearer` и не используют `X-Player-ID`;
+- запрос персонализированного состояния больше не передаёт `playerId` в URL;
+- WS отправляет правильный фрейм подписки при каждом подключении и переподключении;
+- ответ `401` очищает только сессию соответствующего матча;
+- экранный режим не читает и не отправляет токен игрока;
+- устаревшие запросы и подписки отменяются при изменении кода или сессии.
 
-An API-level multiplayer test will later exercise creator plus several joiners against a fresh PostgreSQL database. This authentication package supplies the secure sessions that test will use.
+Отдельный многопользовательский API-тест позднее запустит организатора и несколько присоединившихся игроков на чистой PostgreSQL. Этот пакет аутентификации предоставляет безопасные сессии для такого теста.
 
-## Migration and Compatibility
+## Миграция и совместимость
 
-The project is unreleased, so the implementation edits `001_init.sql` directly and intentionally breaks the insecure API contract. No compatibility route, `X-Player-ID` fallback, or data backfill is added.
+Проект ещё не выпускался, поэтому реализация изменяет `001_init.sql` напрямую и намеренно ломает небезопасный API-контракт. Fallback через `X-Player-ID`, маршрут совместимости и data backfill не добавляются.
 
-The current local database will not pick up an edited applied migration. Verification must use a newly created test database. Destruction of the user's existing local database requires separate explicit approval.
+Текущая локальная база не подхватит изменение уже применённой миграции. Проверка выполняется на новой тестовой базе. Удаление существующей локальной базы пользователя требует отдельного явного разрешения.
