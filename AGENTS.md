@@ -4,7 +4,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project
 
-Meme party game. One player creates a match, shares a link (or scans a QR on TV), others join on their phones. Optional read-only "table view" on a TV shows memes, scores, and a QR code for latecomers without taking up a player slot.
+Meme party game. One player creates a match, shares a link (or scans a QR on TV), others join on their phones. Optional read-only "table view" on a TV shows memes, scores, and a lobby QR code without taking up a player slot. The player roster is locked when the match starts; existing authenticated players may reconnect, but new players cannot join in progress.
 
 - **Backend**: Go (`net/http` + `gorilla/websocket`), PostgreSQL via `pgx` driver + `lib/pq` for array types, `golang.org/x/image/webp` for upload sniffing.
 - **Frontend**: React 18 + TypeScript, Vite, React Router. No state library, no CSS framework. `qrcode.react` for QR rendering.
@@ -34,7 +34,7 @@ The backend loads `.env` from its CWD via `godotenv`, so always run it from `bac
 ### Backend layers (`backend/internal/`)
 
 - **`migrate/`** — applies `*.sql` files embedded from `backend/migrations/` (via `go:embed` in `migrations/embed.go`) on every server startup. Tracks applied filenames in `schema_migrations(filename PK, applied_at)`; each migration runs in its own transaction. `cmd/server/main.go` calls `migrate.Apply` between `db.Ping` and serving HTTP. `DISABLE_AUTO_MIGRATE=true` skips it for emergency recovery.
-- **`store/`** — all SQL lives here. `Store` wraps `*sql.DB` and exposes typed methods (`CreateMatchWithHost`, `GetCurrentRound`, `AddSubmission`, `VoteCountsBySubmission`, etc). Create atomically inserts both match and host. Player session hashes are looked up with `GetPlayerBySessionTokenHash`; `DeactivatePlayerAndTransferHost` atomically deactivates a leaving player and transfers host to the earliest active player. Uses `pq.Array` for Postgres array columns (`allowed_tag_ids`, `current_hand_meme_ids`). Short invite codes generated via base32-encoded random bytes (`generateCode()`). `CreatePlayer` computes `join_order` atomically in the INSERT via `SELECT COALESCE(MAX, 0)+1` subquery and retries on unique violations (up to 5 attempts) to absorb concurrent joins. `GetRandomMemesForHand` and `GetRandomSituationForMatch` honour `allowed_tag_ids` via `EXISTS` against the `meme_tags` / `situation_tags` junctions; empty list = no tag filter. List endpoints (`ListMemes`, `ListSituations`) batch-fetch tags in one round-trip per page.
+- **`store/`** — all SQL lives here. `Store` wraps `*sql.DB` and exposes typed methods (`CreateMatchWithHost`, `GetCurrentRound`, `AddSubmission`, `VoteCountsBySubmission`, etc). Create atomically inserts both match and host. Player session hashes are looked up with `GetPlayerBySessionTokenHash`; `DeactivatePlayerAndTransferHost` atomically deactivates a leaving player and transfers host to the earliest active player. Uses `pq.Array` for Postgres array columns (`allowed_tag_ids`, `current_hand_meme_ids`). Short invite codes generated via base32-encoded random bytes (`generateCode()`). `CreatePlayer` locks the match row and checks status, active capacity and the next `join_order` in one transaction, so concurrent joins cannot exceed `max_players` or add a player after start. `GetRandomMemesForHand` and `GetRandomSituationForMatch` honour `allowed_tag_ids` via `EXISTS` against the `meme_tags` / `situation_tags` junctions; empty list = no tag filter. List endpoints (`ListMemes`, `ListSituations`) batch-fetch tags in one round-trip per page.
 - **`game/`** — pure game logic on top of `Store`. `Engine.StartMatch`, `SubmitMeme`, `LeaderPick`, `RecordVotes`, `advanceAfterRound`, `TryTransitionToDecision`. End-of-match detection (situation count, elapsed time, OR exhausted situation pool) happens in `advanceAfterRound`.
 - **`storage/`** — `Storage` interface with `LocalDisk` implementation: writes files under `STORAGE_DIR` with random hex names and returns a public URL (`/static/uploads/memes/...`). Designed for an S3 implementation swap later.
 - **`httpapi/`** — HTTP + WS layer.
@@ -62,7 +62,7 @@ Every state-changing HTTP handler does: action → `broadcastState(code)` (gorou
 
 ### Gameplay state machine
 
-1. `matches.status`: `waiting_for_players` → `in_progress` → `completed`. End conditions: `situation_limit` reached, `time_limit_seconds` elapsed since `game_started_at`, OR the situation pool is exhausted (no unused situation matching `allowed_tag_ids`).
+1. `matches.status`: `waiting_for_players` → `in_progress` → `completed`. New players may join only in `waiting_for_players`; after start only an existing active token may reconnect. End conditions: `situation_limit` reached, `time_limit_seconds` elapsed since `game_started_at`, OR the situation pool is exhausted (no unused situation matching `allowed_tag_ids`).
 2. `rounds.status`: `waiting_for_submissions` → `waiting_for_decision` → `completed`. Transition to `waiting_for_decision` triggers when non-leader submission count equals non-leader player count (`Engine.TryTransitionToDecision`).
 3. Winner selection is driven by `matches.winner_mode`:
    - `leader_only` → only leader calls `leader-pick`.
@@ -93,7 +93,7 @@ Frontend (`frontend/.env`): `VITE_API_BASE` *(overrides host+port)*, `VITE_HOST_
 ```
 POST   /api/v1/matches                             body includes displayName; returns match, player, playerToken
 GET    /api/v1/matches/:code                       public state; Bearer token enables personalized state/myHand
-POST   /api/v1/matches/:code/join                  body: {displayName}; returns match, player, playerToken
+POST   /api/v1/matches/:code/join                  lobby only; body: {displayName}; returns match, player, playerToken
 POST   /api/v1/matches/:code/start                 host Bearer token
 POST   /api/v1/matches/:code/rounds/current/submit player Bearer token, body {memeId}
 POST   /api/v1/matches/:code/rounds/current/vote   player Bearer token, body {submissionId}
@@ -116,7 +116,7 @@ GET/POST/PATCH/DELETE /api/admin/situations[/:id]
 GET/POST/PATCH/DELETE /api/admin/tags[/:id]   (PATCH updates label/flags)
 ```
 
-Auth model: players have no account login. Create/join returns a public `playerId` plus a random 32-byte base64url `playerToken`; only the token is a credential, and only its SHA-256 hash is stored in PostgreSQL. REST actions send `Authorization: Bearer <playerToken>`. WebSocket credentials are sent only in the first subscribe frame, never in the URL. The server verifies match membership, active status, host permissions, and current-leader permissions. Table mode is public read-only. The admin UI remains separate and uses the admin cookie/token flow above.
+Auth model: players have no account login. Create/join returns a public `playerId` plus a random 32-byte base64url `playerToken`; only the token is a credential, and only its SHA-256 hash is stored in PostgreSQL. REST actions send `Authorization: Bearer <playerToken>`. WebSocket credentials are sent only in the first subscribe frame, never in the URL. The server verifies match membership, active status, host permissions, and current-leader permissions. A stored active token may reconnect after start, while a new join is rejected once the roster is locked. Table mode is public read-only. The admin UI remains separate and uses the admin cookie/token flow above.
 
 ### Deploy
 

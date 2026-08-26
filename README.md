@@ -77,7 +77,7 @@ minimum setup to verify a build end-to-end before pushing.
 1. **Create** — On laptop, `/` → "Create match", enter the organizer name "Laptop", choose 3 players, "By situations" = 3 (short game), `leader_only`, and create. The creator is already the host player and lands in the lobby.
 2. **Invite** — Copy the invite link from the lobby or show its QR. Scan it on the phone. The phone should land on `/match/<code>` (name input), not on a "match not found" page. If it shows the laptop hostname, your `VITE_HOST_IP` isn't picked up — restart Vite.
 3. **Join** — On phone, enter "Phone" and join. Both names should appear in the lobby on both devices within 1 second (WebSocket).
-4. **Optional table view** — On the third device (or another tab), open `http://<IP>:5173/match/<code>/table`. The table view shows the situation big and a QR for latecomers. It should not appear in the player list.
+4. **Optional table view** — On the third device (or another tab), open `http://<IP>:5173/match/<code>/table`. While the match is in the lobby, the table view shows a QR for joining. The QR disappears after start because the player roster is then locked. The table view itself should not appear in the player list.
 5. **Start** — Click "Start game" on the laptop. Both phones see a hand of 6 cards; one is the leader (no card to play, just waits).
 6. **Round 1** — Non-leader picks a meme → submit. The submission count goes up. Leader sees all submissions and picks a winner. Score updates everywhere.
 7. **Round 2** — Verify the leader rotated. Repeat.
@@ -277,7 +277,7 @@ All endpoints return JSON.
 | `GET`  | `/health` | Liveness probe |
 | `POST` | `/api/v1/matches` | `{displayName, maxPlayers, ...}` → `{match, player, playerToken}`; creator becomes host |
 | `GET`  | `/api/v1/matches/:code` | Public `MatchState`, or personalized when sent with player Bearer token |
-| `POST` | `/api/v1/matches/:code/join` | `{displayName}` → `{match, player, playerToken}` |
+| `POST` | `/api/v1/matches/:code/join` | Lobby only: `{displayName}` → `{match, player, playerToken}` |
 | `POST` | `/api/v1/matches/:code/start` | Host Bearer token; transitions to `in_progress` |
 | `POST` | `/api/v1/matches/:code/rounds/current/submit` | Player Bearer token, body `{memeId}` |
 | `POST` | `/api/v1/matches/:code/rounds/current/vote` | Player Bearer token, body `{submissionId}` |

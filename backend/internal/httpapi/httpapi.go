@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -294,17 +295,11 @@ func (a *App) handleJoinMatch(w http.ResponseWriter, r *http.Request, code strin
 		writeError(w, http.StatusNotFound, "match not found")
 		return false
 	}
+	if m.Status != "waiting_for_players" {
+		writeErrorWithCode(w, http.StatusConflict, "Игра уже началась", "match_already_started")
+		return false
+	}
 
-	count, err := a.Store.CountPlayers(ctx, m.ID)
-	if err != nil {
-		slog.ErrorContext(ctx, "join: count players", "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to check capacity")
-		return false
-	}
-	if count >= m.MaxPlayers {
-		writeErrorWithCode(w, http.StatusConflict, "Матч уже собран", "match_full")
-		return false
-	}
 	rawToken, tokenHash, err := playersession.New()
 	if err != nil {
 		slog.ErrorContext(ctx, "join: create player session", "err", err)
@@ -318,6 +313,14 @@ func (a *App) handleJoinMatch(w http.ResponseWriter, r *http.Request, code strin
 		SessionTokenHash: tokenHash,
 	})
 	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrMatchNotJoinable):
+			writeErrorWithCode(w, http.StatusConflict, "Игра уже началась", "match_already_started")
+			return false
+		case errors.Is(err, store.ErrMatchFull):
+			writeErrorWithCode(w, http.StatusConflict, "Матч уже собран", "match_full")
+			return false
+		}
 		slog.ErrorContext(ctx, "join: create player", "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to join match")
 		return false

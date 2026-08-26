@@ -18,6 +18,11 @@ type Store struct {
 	DB *sql.DB
 }
 
+var (
+	ErrMatchNotJoinable = errors.New("match is not waiting for players")
+	ErrMatchFull        = errors.New("match is full")
+)
+
 func New(db *sql.DB) *Store {
 	return &Store{DB: db}
 }
@@ -364,30 +369,44 @@ func createPlayerTx(ctx context.Context, tx *sql.Tx, p CreatePlayerParams, joinO
 	return &player, nil
 }
 
-// CreatePlayer inserts a new player and computes join_order atomically inside
-// the INSERT (subquery over current players). Two simultaneous joins can still
-// race under READ COMMITTED — the UNIQUE (match_id, join_order) index will
-// catch duplicates, so we retry a few times.
+// CreatePlayer serializes joins for one match by locking its row. Status,
+// capacity and join order are checked under that lock, so concurrent requests
+// cannot add players after start or exceed max_players.
 func (s *Store) CreatePlayer(ctx context.Context, p CreatePlayerParams) (*Player, error) {
-	const maxAttempts = 5
-	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		row := s.DB.QueryRowContext(ctx, `
-			INSERT INTO players (match_id, display_name, session_token_hash, join_order)
-			VALUES ($1, $2, $3, (SELECT COALESCE(MAX(join_order), 0) + 1 FROM players WHERE match_id = $1))
-			RETURNING id, match_id, display_name, join_order, score, is_active, current_hand_meme_ids, created_at
-		`, p.MatchID, p.DisplayName, p.SessionTokenHash)
-		var pl Player
-		if err := row.Scan(&pl.ID, &pl.MatchID, &pl.DisplayName, &pl.JoinOrder, &pl.Score, &pl.IsActive, pq.Array(&pl.CurrentHandMemeIDs), &pl.CreatedAt); err != nil {
-			lastErr = err
-			if isUniqueViolation(err) {
-				continue
-			}
-			return nil, err
-		}
-		return &pl, nil
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
 	}
-	return nil, lastErr
+	defer func() { _ = tx.Rollback() }()
+
+	var status string
+	var maxPlayers, activePlayers, joinOrder int
+	err = tx.QueryRowContext(ctx, `
+		SELECT status, max_players,
+		       (SELECT COUNT(*) FROM players WHERE match_id = matches.id AND is_active = TRUE),
+		       (SELECT COALESCE(MAX(join_order), 0) + 1 FROM players WHERE match_id = matches.id)
+		FROM matches
+		WHERE id = $1
+		FOR UPDATE
+	`, p.MatchID).Scan(&status, &maxPlayers, &activePlayers, &joinOrder)
+	if err != nil {
+		return nil, err
+	}
+	if status != "waiting_for_players" {
+		return nil, ErrMatchNotJoinable
+	}
+	if activePlayers >= maxPlayers {
+		return nil, ErrMatchFull
+	}
+
+	player, err := createPlayerTx(ctx, tx, p, joinOrder)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return player, nil
 }
 
 func (s *Store) SetPlayerActive(ctx context.Context, playerID string, isActive bool) error {
@@ -454,15 +473,6 @@ func (s *Store) DeactivatePlayerAndTransferHost(ctx context.Context, matchID, pl
 func (s *Store) UpdateRoundLeader(ctx context.Context, roundID, leaderPlayerID string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE rounds SET leader_player_id = $1 WHERE id = $2`, leaderPlayerID, roundID)
 	return err
-}
-
-// isUniqueViolation returns true if err is a Postgres unique_violation (23505).
-func isUniqueViolation(err error) bool {
-	if err == nil {
-		return false
-	}
-	// pgx driver wraps the error; check by string to avoid pulling in a driver dep here.
-	return strings.Contains(err.Error(), "23505") || strings.Contains(err.Error(), "unique constraint")
 }
 
 func (s *Store) IncrementPlayerScore(ctx context.Context, playerID string, delta int) error {

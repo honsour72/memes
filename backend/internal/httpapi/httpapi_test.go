@@ -361,14 +361,17 @@ func TestJoinMatch_ReturnsPlayerSession(t *testing.T) {
 			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
 			"situation_tag_ids", "situation_tag_mode", "created_at",
 		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, "player-1", 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM players WHERE match_id = \$1 AND is_active = TRUE`).
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT status, max_players,.*FROM matches.*FOR UPDATE`).
 		WithArgs("match-1").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		WillReturnRows(sqlmock.NewRows([]string{"status", "max_players", "active_players", "join_order"}).
+			AddRow("waiting_for_players", 4, 1, 2))
 	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
-		WithArgs("match-1", "Bob", byteSliceLength(32)).
+		WithArgs("match-1", "Bob", byteSliceLength(32), 2).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
 		}).AddRow("player-2", "match-1", "Bob", 2, 0, true, "{}", now))
+	mock.ExpectCommit()
 
 	app := NewAppWithGame(db)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/ABC12345/join", bytes.NewBufferString(`{"displayName":"Bob"}`))
@@ -397,6 +400,47 @@ func TestJoinMatch_ReturnsPlayerSession(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestJoinMatch_RejectsNewPlayerAfterStart(t *testing.T) {
+	for _, status := range []string{"in_progress", "completed"} {
+		t.Run(status, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("sqlmock: %v", err)
+			}
+			defer db.Close()
+
+			now := time.Now()
+			mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id.*FROM matches WHERE code = \$1`).
+				WithArgs("ABC12345").
+				WillReturnRows(sqlmock.NewRows([]string{
+					"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
+					"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
+					"situation_tag_ids", "situation_tag_mode", "created_at",
+				}).AddRow("match-1", "ABC12345", status, now, "player-1", 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+
+			app := NewAppWithGame(db)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/ABC12345/join", bytes.NewBufferString(`{"displayName":"Bob"}`))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			app.Handler().ServeHTTP(w, req)
+
+			if w.Code != http.StatusConflict {
+				t.Fatalf("join %s match: got %d body %q, want 409", status, w.Code, w.Body.String())
+			}
+			var resp errorResponse
+			if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+				t.Fatalf("decode error response: %v", err)
+			}
+			if resp.Code != "match_already_started" {
+				t.Fatalf("join %s match: error code %q, want match_already_started", status, resp.Code)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("join %s match touched capacity or players: %v", status, err)
+			}
+		})
 	}
 }
 
