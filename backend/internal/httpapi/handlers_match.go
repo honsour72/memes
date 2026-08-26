@@ -267,6 +267,10 @@ func (a *AppWithGame) handleVote(w http.ResponseWriter, r *http.Request, code st
 	if !ok {
 		return
 	}
+	if m.WinnerMode != "vote_only" {
+		writeError(w, http.StatusForbidden, "voting is disabled for this match")
+		return
+	}
 	var req voteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.SubmissionID == "" {
 		writeError(w, http.StatusBadRequest, "submissionId required")
@@ -414,6 +418,10 @@ type roundHistorySubmission struct {
 func (a *AppWithGame) handleLeaderPick(w http.ResponseWriter, r *http.Request, code string) {
 	m, player, ok := a.requirePlayer(w, r, code)
 	if !ok {
+		return
+	}
+	if m.WinnerMode != "leader_only" {
+		writeError(w, http.StatusForbidden, "leader pick is disabled for this match")
 		return
 	}
 	var req leaderPickRequest

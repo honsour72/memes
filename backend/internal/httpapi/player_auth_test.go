@@ -144,6 +144,7 @@ func TestPlayerImpersonation_TokenIdentityWinsOverPublicID(t *testing.T) {
 		path       string
 		body       string
 		wantStatus int
+		winnerMode string
 		prepare    func(sqlmock.Sqlmock, string)
 	}{
 		{
@@ -162,6 +163,7 @@ func TestPlayerImpersonation_TokenIdentityWinsOverPublicID(t *testing.T) {
 			path:       "/api/v1/matches/ROOM/rounds/current/vote",
 			body:       `{"submissionId":"submission-1"}`,
 			wantStatus: http.StatusBadRequest,
+			winnerMode: "vote_only",
 			prepare: func(mock sqlmock.Sqlmock, playerID string) {
 				expectCurrentRound(mock, "match-1", "leader-2", "waiting_for_decision")
 				mock.ExpectExec(`INSERT INTO round_votes`).
@@ -199,7 +201,11 @@ func TestPlayerImpersonation_TokenIdentityWinsOverPublicID(t *testing.T) {
 			defer db.Close()
 			raw, hash := mustPlayerSession(t)
 			const authenticatedPlayerID = "token-player"
-			expectMatchByCode(mock, "ROOM", "match-1", "host-1", "in_progress")
+			winnerMode := tt.winnerMode
+			if winnerMode == "" {
+				winnerMode = "leader_only"
+			}
+			expectMatchByCodeWithWinnerMode(mock, "ROOM", "match-1", "host-1", "in_progress", winnerMode)
 			expectPlayerByToken(mock, hash, authenticatedPlayerID, "match-1", true)
 			tt.prepare(mock, authenticatedPlayerID)
 
@@ -432,7 +438,7 @@ func TestVoteReturnsInvalidTargetCodeForOwnSubmission(t *testing.T) {
 	defer db.Close()
 
 	raw, hash := mustPlayerSession(t)
-	expectMatchByCode(mock, "ROOM", "match-1", "host-1", "in_progress")
+	expectMatchByCodeWithWinnerMode(mock, "ROOM", "match-1", "host-1", "in_progress", "vote_only")
 	expectPlayerByToken(mock, hash, "player-1", "match-1", true)
 	expectCurrentRound(mock, "match-1", "leader-2", "waiting_for_decision")
 	mock.ExpectExec(`INSERT INTO round_votes`).
@@ -471,13 +477,17 @@ func mustPlayerSession(t *testing.T) (string, []byte) {
 }
 
 func expectMatchByCode(mock sqlmock.Sqlmock, code, matchID, hostID, status string) {
+	expectMatchByCodeWithWinnerMode(mock, code, matchID, hostID, status, "leader_only")
+}
+
+func expectMatchByCodeWithWinnerMode(mock sqlmock.Sqlmock, code, matchID, hostID, status, winnerMode string) {
 	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id.*FROM matches WHERE code = \$1`).
 		WithArgs(code).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
 			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
 			"situation_tag_ids", "situation_tag_mode", "created_at",
-		}).AddRow(matchID, code, status, nil, hostID, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", time.Now()))
+		}).AddRow(matchID, code, status, nil, hostID, 4, 6, 10, nil, winnerMode, "{}", "{}", "{}", "any", time.Now()))
 }
 
 func expectPlayerByToken(mock sqlmock.Sqlmock, hash []byte, playerID, matchID string, active bool) {
