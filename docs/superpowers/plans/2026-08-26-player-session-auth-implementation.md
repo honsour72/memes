@@ -575,7 +575,7 @@ git commit -m "feat: authenticate websocket subscriptions"
 - Изменяет: `getMatchState(code, token?, signal?)` принимает `AbortSignal`
 - Изменяет: `subscribeMatchState(code, subscription, onState, onStatus)`
 
-- [ ] **Шаг 1: написать failing storage-тесты**
+- [x] **Шаг 1: написать failing storage-тесты**
 
 ```ts
 setStoredPlayerSession("abc", { playerId: "p1", token: "secret" });
@@ -587,13 +587,13 @@ expect(getStoredPlayerSession("ABC")).toBeNull();
 expect(localStorage.getItem("meme-game-player")).toBeNull();
 ```
 
-- [ ] **Шаг 2: подтвердить storage RED и реализовать модуль**
+- [x] **Шаг 2: подтвердить storage RED и реализовать модуль**
 
 Выполнить: `cd frontend && npm test -- --run src/auth/playerSession.test.ts`
 
 После ожидаемого `FAIL` реализовать нормализацию кода через `trim().toUpperCase()`, предпочтение `localStorage`, fallback `sessionStorage` и удаление legacy-ключа.
 
-- [ ] **Шаг 3: написать failing API-тесты Bearer и create/join response**
+- [x] **Шаг 3: написать failing API-тесты Bearer и create/join response**
 
 ```ts
 await api.submitMeme("ABC", "secret-token", "meme-1");
@@ -607,7 +607,7 @@ await api.getMatchState("ABC", "secret-token");
 expect((fetch as any).mock.calls[0][0]).not.toContain("playerId=");
 ```
 
-- [ ] **Шаг 4: написать failing WS-клиент тест**
+- [x] **Шаг 4: написать failing WS-клиент тест**
 
 После `mockWebSocket.open()` ожидать:
 
@@ -634,7 +634,7 @@ class MockWebSocket {
 }
 ```
 
-- [ ] **Шаг 5: реализовать единый request helper и новый WS contract**
+- [x] **Шаг 5: реализовать единый request helper и новый WS contract**
 
 ```ts
 export class ApiError extends Error {
@@ -655,7 +655,7 @@ export type MatchSubscription =
 
 На `ws.onopen` сначала отправлять subscribe frame, затем выставлять status `open`.
 
-- [ ] **Шаг 6: переписать `useMatchState` на session и отмену устаревших запросов**
+- [x] **Шаг 6: переписать `useMatchState` на session и отмену устаревших запросов**
 
 Hook читает `StoredPlayerSession`, передаёт token в REST/WS, использует `AbortController` и возвращает:
 
@@ -671,7 +671,7 @@ return {
 
 При `ApiError.status === 401` очищает только текущий code и выставляет `unauthorized=true`. Effect зависит от `code`, `session?.token` и `useWs`, а cleanup отменяет fetch и WS.
 
-- [ ] **Шаг 7: проверить GREEN frontend core**
+- [x] **Шаг 7: проверить GREEN frontend core**
 
 Выполнить:
 
@@ -682,7 +682,7 @@ npm test -- --run src/auth/playerSession.test.ts src/api/client.test.ts src/hook
 
 Ожидается: storage, API, WS и hook-тесты проходят без warnings об update после unmount.
 
-- [ ] **Шаг 8: зафиксировать задачу**
+- [x] **Шаг 8: зафиксировать задачу**
 
 ```bash
 git add frontend/src/auth frontend/src/api frontend/src/hooks/useMatchState.ts frontend/src/hooks/useMatchState.test.ts
