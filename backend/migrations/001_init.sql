@@ -4,7 +4,7 @@
 -- situations are managed manually through the admin panel.
 
 CREATE TYPE match_status AS ENUM ('waiting_for_players', 'in_progress', 'completed', 'abandoned');
-CREATE TYPE winner_selection_mode AS ENUM ('leader_only', 'vote_only', 'leader_and_vote');
+CREATE TYPE winner_selection_mode AS ENUM ('leader_only', 'vote_only');
 CREATE TYPE tag_applies_to AS ENUM ('meme', 'situation', 'both');
 CREATE TYPE round_status AS ENUM ('waiting_for_leader', 'waiting_for_submissions', 'waiting_for_decision', 'completed');
 CREATE TYPE suggestion_status AS ENUM ('pending', 'approved', 'rejected');

@@ -150,8 +150,7 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 		}
 
 		hasVoted := false
-		if playerID != "" && currentRound.Status == "waiting_for_decision" &&
-			(m.WinnerMode == "vote_only" || m.WinnerMode == "leader_and_vote") {
+		if playerID != "" && currentRound.Status == "waiting_for_decision" && m.WinnerMode == "vote_only" {
 			var err error
 			hasVoted, err = s.HasPlayerVoted(ctx, currentRound.ID, playerID)
 			if err != nil {
@@ -208,7 +207,7 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 		if playerID != "" {
 			r.CanLeaderPick = currentRound.LeaderPlayerID == playerID && currentRound.Status == "waiting_for_decision"
 			r.CanVote = currentRound.LeaderPlayerID != playerID && currentRound.Status == "waiting_for_decision" &&
-				(m.WinnerMode == "vote_only" || m.WinnerMode == "leader_and_vote") && !hasVoted
+				m.WinnerMode == "vote_only" && !hasVoted
 		}
 		state.CurrentRound = &r
 

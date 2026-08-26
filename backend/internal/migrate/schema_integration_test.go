@@ -91,4 +91,31 @@ func TestBaselinePlayerSessionSchema(t *testing.T) {
 	if !hostConstraintExists {
 		t.Fatal("matches.host_player_id foreign key is missing")
 	}
+
+	rows, err := db.Query(`
+		SELECT enumlabel
+		FROM pg_enum
+		JOIN pg_type ON pg_type.oid = pg_enum.enumtypid
+		JOIN pg_namespace ON pg_namespace.oid = pg_type.typnamespace
+		WHERE pg_namespace.nspname = $1 AND pg_type.typname = 'winner_selection_mode'
+		ORDER BY enumsortorder
+	`, schema)
+	if err != nil {
+		t.Fatalf("load winner modes: %v", err)
+	}
+	defer rows.Close()
+	var winnerModes []string
+	for rows.Next() {
+		var mode string
+		if err := rows.Scan(&mode); err != nil {
+			t.Fatalf("scan winner mode: %v", err)
+		}
+		winnerModes = append(winnerModes, mode)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate winner modes: %v", err)
+	}
+	if len(winnerModes) != 2 || winnerModes[0] != "leader_only" || winnerModes[1] != "vote_only" {
+		t.Fatalf("winner modes: got %v, want [leader_only vote_only]", winnerModes)
+	}
 }

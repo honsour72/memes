@@ -67,7 +67,6 @@ Every state-changing HTTP handler does: action → `broadcastState(code)` (gorou
 3. Winner selection is driven by `matches.winner_mode`:
    - `leader_only` → only leader calls `leader-pick`.
    - `vote_only` → non-leaders vote; `handleVote` calls `Engine.RecordVotes` once all non-leaders have voted.
-   - `leader_and_vote` → both are possible; either resolves the round.
 4. After a round completes, `advanceAfterRound` rotates leader by `join_order`, picks an unused random situation filtered by `allowed_tag_ids`, creates the next round, and redeals hands via `DealHandsForMatch` (which also honours `allowed_tag_ids`).
 
 ### Database notes

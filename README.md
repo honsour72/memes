@@ -137,8 +137,7 @@ the real game under more pressure.
       backoff), state is restored from DB; players continue.
 
 ### E. Content safety for 6 real players
-- [ ] Test in `vote_only` and `leader_and_vote` modes too — even if demo is
-      `leader_only`, make sure switching works.
+- [ ] Test both winner modes: `leader_only` and `vote_only`.
 - [ ] Open on **your own phone** (not emulator) at 5G/4G, with screen off for
       30 seconds, then back on — the UI should still be responsive.
 - [ ] QR code at `/match/<code>/table` actually scans from 1-2 meters away.
