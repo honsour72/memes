@@ -334,7 +334,7 @@ git commit -m "feat: issue player sessions on create and join"
 - Создаёт: `AppWithGame.requirePlayer(w, r, code) (*store.Match, *store.Player, bool)`
 - Добавляет в state: `match.hostPlayerId`
 
-- [ ] **Шаг 1: написать failing unit-тесты Bearer parser**
+- [x] **Шаг 1: написать failing unit-тесты Bearer parser**
 
 ```go
 tests := []struct{ header string; ok bool }{
@@ -346,7 +346,7 @@ tests := []struct{ header string; ok bool }{
 }
 ```
 
-- [ ] **Шаг 2: написать failing handler-тесты на подмену личности**
+- [x] **Шаг 2: написать failing handler-тесты на подмену личности**
 
 Проверить следующие свойства:
 
@@ -364,20 +364,20 @@ req.Header.Set("X-Player-ID", "victim-player")
 
 Добавить отдельные случаи для неизвестного и неактивного token. Неизвестный возвращает `401`, неактивный — `403`; оба ответа не содержат raw token.
 
-- [ ] **Шаг 3: написать failing-тесты ролей host и leader**
+- [x] **Шаг 3: написать failing-тесты ролей host и leader**
 
 - обычный игрок не запускает матч, не исключает и не пропускает ожидание (`403`);
 - host может выполнить эти действия;
 - текущий leader может вызвать leader-pick без роли host;
 - host без роли текущего leader получает `403` на leader-pick.
 
-- [ ] **Шаг 4: подтвердить RED**
+- [x] **Шаг 4: подтвердить RED**
 
 Выполнить: `cd backend && go test ./internal/httpapi -run 'Test(BearerToken|PlayerImpersonation|CrossMatchToken|HostAuthorization|LeaderAuthorization)' -v`
 
 Ожидается: `FAIL` из-за отсутствующего Bearer-контракта.
 
-- [ ] **Шаг 5: реализовать аутентификационный helper**
+- [x] **Шаг 5: реализовать аутентификационный helper**
 
 ```go
 type authError struct {
@@ -409,7 +409,7 @@ func (a *AppWithGame) authenticateToken(ctx context.Context, code, raw string, r
 
 `requirePlayer` записывает проверенный `player.ID` в logging context и сам отправляет согласованный JSON error.
 
-- [ ] **Шаг 6: заменить identity во всех REST handlers**
+- [x] **Шаг 6: заменить identity во всех REST handlers**
 
 Применить таблицу:
 
@@ -426,15 +426,15 @@ func (a *AppWithGame) authenticateToken(ctx context.Context, code, raw string, r
 
 Удалить чтение `X-Player-ID`. В CORS allow-headers оставить `Authorization`, удалить `X-Player-ID`.
 
-- [ ] **Шаг 7: сделать state публичным или персонализированным по Bearer**
+- [x] **Шаг 7: сделать state публичным или персонализированным по Bearer**
 
 `handleGetMatchState` не читает query `playerId`. При пустом Authorization передаёт в `getMatchState` пустой player ID; при непустом заголовке строго аутентифицирует токен. В `MatchStateMatch` и TypeScript DTO передаётся `HostPlayerID`.
 
-- [ ] **Шаг 8: подключить атомарную передачу host при leave**
+- [x] **Шаг 8: подключить атомарную передачу host при leave**
 
 `deactivatePlayer` вызывает `DeactivatePlayerAndTransferHost` вместо отдельного `SetPlayerActive`. `canManagePlayers` сравнивает caller с `m.HostPlayerID`, а не с первым игроком или лидером раунда.
 
-- [ ] **Шаг 9: проверить GREEN и отсутствие старого credential**
+- [x] **Шаг 9: проверить GREEN и отсутствие старого credential в REST**
 
 Выполнить:
 
@@ -445,9 +445,9 @@ go test ./internal/game ./internal/store
 rg -n 'X-Player-ID|Query\(\)\.Get\("playerId"\)' internal
 ```
 
-Ожидается: тесты проходят; `rg` не находит старый контракт в production Go-коде.
+Ожидается: тесты проходят; `rg` не находит старый контракт в REST production Go-коде. Единственное временное совпадение `playerId` остаётся в `ws.go` и удаляется следующей задачей.
 
-- [ ] **Шаг 10: зафиксировать задачу**
+- [x] **Шаг 10: зафиксировать задачу**
 
 ```bash
 git add backend/internal/httpapi backend/internal/store/store.go backend/internal/store/store_test.go

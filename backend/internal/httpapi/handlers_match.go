@@ -123,8 +123,24 @@ func (a *AppWithGame) handleGetMatchState(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
-	playerID := r.URL.Query().Get("playerId")
-	ctx := logging.WithMatchCode(logging.WithPlayerID(r.Context(), playerID), code)
+	playerID := ""
+	ctx := logging.WithMatchCode(r.Context(), code)
+	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+		rawToken, err := bearerToken(r)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "invalid Authorization header")
+			return
+		}
+		authCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		_, player, authErr := a.authenticateToken(authCtx, code, rawToken, true)
+		cancel()
+		if authErr != nil {
+			writeError(w, authErr.Status, authErr.Message)
+			return
+		}
+		playerID = player.ID
+		ctx = logging.WithPlayerID(ctx, playerID)
+	}
 	logging.AttachContextToRequest(r, ctx)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -154,13 +170,15 @@ func (a *AppWithGame) handleStartMatch(w http.ResponseWriter, r *http.Request, c
 		http.NotFound(w, r)
 		return
 	}
-	ctx := logging.WithMatchCode(r.Context(), code)
-	logging.AttachContextToRequest(r, ctx)
+	m, player, ok := a.requirePlayer(w, r, code)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	m, err := a.Store.GetMatchByCode(ctx, code)
-	if err != nil || m == nil {
-		writeError(w, http.StatusNotFound, "match not found")
+	if !m.HostPlayerID.Valid || m.HostPlayerID.String != player.ID {
+		writeError(w, http.StatusForbidden, "only the host can start the match")
 		return
 	}
 	if m.Status != "waiting_for_players" {
@@ -200,9 +218,8 @@ type submitRequest struct {
 }
 
 func (a *AppWithGame) handleSubmitMeme(w http.ResponseWriter, r *http.Request, code string) {
-	playerID := r.Header.Get("X-Player-ID")
-	if playerID == "" {
-		writeError(w, http.StatusUnauthorized, "X-Player-ID required")
+	m, player, ok := a.requirePlayer(w, r, code)
+	if !ok {
 		return
 	}
 	var req submitRequest
@@ -210,15 +227,10 @@ func (a *AppWithGame) handleSubmitMeme(w http.ResponseWriter, r *http.Request, c
 		writeError(w, http.StatusBadRequest, "memeId required")
 		return
 	}
-	ctx := logging.WithMatchCode(logging.WithPlayerID(r.Context(), playerID), code)
-	logging.AttachContextToRequest(r, ctx)
+	playerID := player.ID
+	ctx := r.Context()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	m, err := a.Store.GetMatchByCode(ctx, code)
-	if err != nil || m == nil {
-		writeError(w, http.StatusNotFound, "match not found")
-		return
-	}
 	round, _ := a.Store.GetCurrentRound(ctx, m.ID)
 	if round == nil || round.Status != "waiting_for_submissions" {
 		writeError(w, http.StatusBadRequest, "no round or not accepting submissions")
@@ -251,9 +263,8 @@ type voteRequest struct {
 }
 
 func (a *AppWithGame) handleVote(w http.ResponseWriter, r *http.Request, code string) {
-	playerID := r.Header.Get("X-Player-ID")
-	if playerID == "" {
-		writeError(w, http.StatusUnauthorized, "X-Player-ID required")
+	m, player, ok := a.requirePlayer(w, r, code)
+	if !ok {
 		return
 	}
 	var req voteRequest
@@ -261,15 +272,10 @@ func (a *AppWithGame) handleVote(w http.ResponseWriter, r *http.Request, code st
 		writeError(w, http.StatusBadRequest, "submissionId required")
 		return
 	}
-	ctx := logging.WithMatchCode(logging.WithPlayerID(r.Context(), playerID), code)
-	logging.AttachContextToRequest(r, ctx)
+	playerID := player.ID
+	ctx := r.Context()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	m, err := a.Store.GetMatchByCode(ctx, code)
-	if err != nil || m == nil {
-		writeError(w, http.StatusNotFound, "match not found")
-		return
-	}
 	round, _ := a.Store.GetCurrentRound(ctx, m.ID)
 	if round == nil || round.Status != "waiting_for_decision" {
 		writeError(w, http.StatusBadRequest, "no round or not voting")
@@ -302,17 +308,16 @@ func (a *AppWithGame) handleVote(w http.ResponseWriter, r *http.Request, code st
 }
 
 func (a *AppWithGame) handleLeaveMatch(w http.ResponseWriter, r *http.Request, code string) {
-	playerID := r.Header.Get("X-Player-ID")
-	if playerID == "" {
-		writeError(w, http.StatusUnauthorized, "X-Player-ID required")
+	m, player, ok := a.requirePlayer(w, r, code)
+	if !ok {
 		return
 	}
-	ctx := logging.WithMatchCode(logging.WithPlayerID(r.Context(), playerID), code)
-	logging.AttachContextToRequest(r, ctx)
+	playerID := player.ID
+	ctx := r.Context()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	if err := a.deactivatePlayer(ctx, code, playerID, playerID); err != nil {
+	if err := a.deactivatePlayer(ctx, m, playerID, playerID); err != nil {
 		slog.ErrorContext(ctx, "leave match", "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to leave match")
 		return
@@ -323,35 +328,24 @@ func (a *AppWithGame) handleLeaveMatch(w http.ResponseWriter, r *http.Request, c
 }
 
 func (a *AppWithGame) handleKickPlayer(w http.ResponseWriter, r *http.Request, code, targetPlayerID string) {
-	requesterID := r.Header.Get("X-Player-ID")
-	if requesterID == "" {
-		writeError(w, http.StatusUnauthorized, "X-Player-ID required")
+	m, requester, ok := a.requirePlayer(w, r, code)
+	if !ok {
 		return
 	}
-	ctx := logging.WithMatchCode(logging.WithPlayerID(r.Context(), requesterID), code)
-	logging.AttachContextToRequest(r, ctx)
+	requesterID := requester.ID
+	ctx := r.Context()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	m, err := a.Store.GetMatchByCode(ctx, code)
-	if err != nil || m == nil {
-		writeError(w, http.StatusNotFound, "match not found")
-		return
-	}
-	allowed, err := a.canManagePlayers(ctx, m.ID, requesterID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to validate permissions")
-		return
-	}
-	if !allowed {
-		writeError(w, http.StatusForbidden, "only the leader can remove players")
+	if !a.canManagePlayers(m, requesterID) {
+		writeError(w, http.StatusForbidden, "only the host can remove players")
 		return
 	}
 	if requesterID == targetPlayerID {
 		writeError(w, http.StatusBadRequest, "use leave instead")
 		return
 	}
-	if err := a.deactivatePlayer(ctx, code, targetPlayerID, requesterID); err != nil {
+	if err := a.deactivatePlayer(ctx, m, targetPlayerID, requesterID); err != nil {
 		slog.ErrorContext(ctx, "kick player", "err", err, "target_player_id", targetPlayerID)
 		writeError(w, http.StatusInternalServerError, "failed to remove player")
 		return
@@ -362,28 +356,22 @@ func (a *AppWithGame) handleKickPlayer(w http.ResponseWriter, r *http.Request, c
 }
 
 func (a *AppWithGame) handleSkipRoundWait(w http.ResponseWriter, r *http.Request, code string) {
-	playerID := r.Header.Get("X-Player-ID")
-	if playerID == "" {
-		writeError(w, http.StatusUnauthorized, "X-Player-ID required")
+	m, player, ok := a.requirePlayer(w, r, code)
+	if !ok {
 		return
 	}
-	ctx := logging.WithMatchCode(logging.WithPlayerID(r.Context(), playerID), code)
-	logging.AttachContextToRequest(r, ctx)
+	playerID := player.ID
+	ctx := r.Context()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	m, err := a.Store.GetMatchByCode(ctx, code)
-	if err != nil || m == nil {
-		writeError(w, http.StatusNotFound, "match not found")
+	if !m.HostPlayerID.Valid || m.HostPlayerID.String != playerID {
+		writeError(w, http.StatusForbidden, "only the host can skip waiting")
 		return
 	}
 	round, err := a.Store.GetCurrentRound(ctx, m.ID)
 	if err != nil || round == nil {
 		writeError(w, http.StatusBadRequest, "no active round")
-		return
-	}
-	if round.LeaderPlayerID != playerID {
-		writeError(w, http.StatusForbidden, "only leader can skip waiting")
 		return
 	}
 	if err := a.Engine.SkipWaiting(ctx, round.ID); err != nil {
@@ -420,9 +408,8 @@ type roundHistorySubmission struct {
 }
 
 func (a *AppWithGame) handleLeaderPick(w http.ResponseWriter, r *http.Request, code string) {
-	playerID := r.Header.Get("X-Player-ID")
-	if playerID == "" {
-		writeError(w, http.StatusUnauthorized, "X-Player-ID required")
+	m, player, ok := a.requirePlayer(w, r, code)
+	if !ok {
 		return
 	}
 	var req leaderPickRequest
@@ -430,15 +417,10 @@ func (a *AppWithGame) handleLeaderPick(w http.ResponseWriter, r *http.Request, c
 		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	ctx := logging.WithMatchCode(logging.WithPlayerID(r.Context(), playerID), code)
-	logging.AttachContextToRequest(r, ctx)
+	playerID := player.ID
+	ctx := r.Context()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	m, err := a.Store.GetMatchByCode(ctx, code)
-	if err != nil || m == nil {
-		writeError(w, http.StatusNotFound, "match not found")
-		return
-	}
 	round, _ := a.Store.GetCurrentRound(ctx, m.ID)
 	if round == nil || round.Status != "waiting_for_decision" {
 		writeError(w, http.StatusBadRequest, "no round or not waiting for leader")
@@ -519,9 +501,8 @@ func (a *AppWithGame) handleRateSituation(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
-	playerID := r.Header.Get("X-Player-ID")
-	if playerID == "" {
-		writeError(w, http.StatusUnauthorized, "X-Player-ID required")
+	m, player, ok := a.requirePlayer(w, r, code)
+	if !ok {
 		return
 	}
 	var req situationRatingRequest
@@ -533,15 +514,10 @@ func (a *AppWithGame) handleRateSituation(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "situationId and rating 1..5 required")
 		return
 	}
-	ctx := logging.WithMatchCode(logging.WithPlayerID(r.Context(), playerID), code)
-	logging.AttachContextToRequest(r, ctx)
+	playerID := player.ID
+	ctx := r.Context()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	m, err := a.Store.GetMatchByCode(ctx, code)
-	if err != nil || m == nil {
-		writeError(w, http.StatusNotFound, "match not found")
-		return
-	}
 	if err := a.Store.RateSituation(ctx, req.SituationID, m.ID, playerID, req.Rating); err != nil {
 		slog.ErrorContext(ctx, "rate situation", "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to rate situation")
@@ -695,31 +671,11 @@ func (a *AppWithGame) handleMatchByCodeWithGame(w http.ResponseWriter, r *http.R
 	}
 }
 
-func (a *AppWithGame) canManagePlayers(ctx context.Context, matchID, requesterID string) (bool, error) {
-	round, err := a.Store.GetCurrentRound(ctx, matchID)
-	if err != nil {
-		return false, err
-	}
-	if round != nil {
-		return round.LeaderPlayerID == requesterID, nil
-	}
-	players, err := a.Store.ListPlayersByMatchID(ctx, matchID)
-	if err != nil {
-		return false, err
-	}
-	for _, p := range players {
-		if p.IsActive {
-			return p.ID == requesterID, nil
-		}
-	}
-	return false, nil
+func (a *AppWithGame) canManagePlayers(m *store.Match, requesterID string) bool {
+	return m != nil && m.HostPlayerID.Valid && m.HostPlayerID.String == requesterID
 }
 
-func (a *AppWithGame) deactivatePlayer(ctx context.Context, code, targetPlayerID, actorPlayerID string) error {
-	m, err := a.Store.GetMatchByCode(ctx, code)
-	if err != nil {
-		return err
-	}
+func (a *AppWithGame) deactivatePlayer(ctx context.Context, m *store.Match, targetPlayerID, actorPlayerID string) error {
 	if m == nil {
 		return sql.ErrNoRows
 	}
@@ -736,7 +692,7 @@ func (a *AppWithGame) deactivatePlayer(ctx context.Context, code, targetPlayerID
 	if !player.IsActive {
 		return nil
 	}
-	if err := a.Store.SetPlayerActive(ctx, targetPlayerID, false); err != nil {
+	if _, err := a.Store.DeactivatePlayerAndTransferHost(ctx, m.ID, targetPlayerID); err != nil {
 		return err
 	}
 	_ = a.Store.InsertGameEvent(ctx, m.ID, "", actorPlayerID, "player_left", map[string]string{
@@ -773,8 +729,8 @@ func (a *AppWithGame) deactivatePlayer(ctx context.Context, code, targetPlayerID
 		}
 	}
 
-	if len(activePlayers) < 2 {
-		if m.Status == "in_progress" && a.Metrics != nil {
+	if len(activePlayers) < 2 && m.Status == "in_progress" {
+		if a.Metrics != nil {
 			a.Metrics.DecActiveMatches()
 		}
 		return a.Store.UpdateMatchStatus(ctx, m.ID, "completed")
