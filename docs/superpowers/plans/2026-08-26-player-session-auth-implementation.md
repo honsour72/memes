@@ -40,7 +40,7 @@
 - Создаёт: `playersession.ErrInvalidToken`
 - Схема создаёт: `matches.host_player_id`, `players.session_token_hash`
 
-- [ ] **Шаг 1: написать failing-тесты токена**
+- [x] **Шаг 1: написать failing-тесты токена**
 
 ```go
 func TestNewCreatesValidDistinctTokens(t *testing.T) {
@@ -64,13 +64,13 @@ func TestHashRejectsMalformedOrWrongLengthTokens(t *testing.T) {
 }
 ```
 
-- [ ] **Шаг 2: убедиться, что тесты падают из-за отсутствующего пакета**
+- [x] **Шаг 2: убедиться, что тесты падают из-за отсутствующего пакета**
 
 Выполнить: `cd backend && go test ./internal/playersession -run 'Test(New|Hash)' -v`
 
 Ожидается: `FAIL` с ошибкой об отсутствующих `New`, `Hash` и `ErrInvalidToken`.
 
-- [ ] **Шаг 3: реализовать минимальный пакет токенов**
+- [x] **Шаг 3: реализовать минимальный пакет токенов**
 
 ```go
 package playersession
@@ -102,13 +102,13 @@ func Hash(raw string) ([]byte, error) {
 }
 ```
 
-- [ ] **Шаг 4: проверить GREEN**
+- [x] **Шаг 4: проверить GREEN**
 
 Выполнить: `cd backend && go test ./internal/playersession -v`
 
 Ожидается: оба теста проходят.
 
-- [ ] **Шаг 5: изменить единственную базовую миграцию**
+- [x] **Шаг 5: изменить единственную базовую миграцию**
 
 Добавить `host_player_id UUID` в `matches`, `session_token_hash BYTEA NOT NULL UNIQUE` в `players` и после `CREATE TABLE players`:
 
@@ -118,7 +118,7 @@ ALTER TABLE matches
     FOREIGN KEY (host_player_id) REFERENCES players(id) ON DELETE SET NULL;
 ```
 
-- [ ] **Шаг 6: добавить интеграционную проверку baseline-схемы**
+- [x] **Шаг 6: добавить интеграционную проверку baseline-схемы**
 
 Тест в отдельной схеме применяет `migrations.FS`, затем проверяет:
 
@@ -138,13 +138,13 @@ for _, check := range []struct{ table, column string }{
 
 Тест пропускается без `TEST_DATABASE_URL`, создаёт `player_auth_schema_test` и удаляет только эту схему через `t.Cleanup`.
 
-- [ ] **Шаг 7: проверить миграционный тест на доступной чистой схеме**
+- [x] **Шаг 7: проверить миграционный тест на доступной чистой схеме**
 
 Выполнить: `cd backend && TEST_DATABASE_URL="$DATABASE_URL" go test ./internal/migrate -run TestBaselinePlayerSessionSchema -v`
 
 Ожидается: `PASS`; при отсутствии переменной — явно зафиксированный `SKIP`, который закрывается в финальной Docker-проверке.
 
-- [ ] **Шаг 8: зафиксировать задачу**
+- [x] **Шаг 8: зафиксировать задачу**
 
 ```bash
 git add backend/internal/playersession backend/migrations/001_init.sql backend/internal/migrate/schema_integration_test.go
