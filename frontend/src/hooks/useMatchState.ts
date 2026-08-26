@@ -8,7 +8,7 @@ import {
   type StoredPlayerSession,
 } from "../auth/playerSession";
 
-export function useMatchState(code: string | undefined, options?: { useWs?: boolean }) {
+export function useMatchState(code: string | undefined, options?: { useWs?: boolean; tableView?: boolean }) {
   const normalizedCode = code?.trim().toUpperCase() ?? "";
   const [state, setState] = useState<MatchState | null>(null);
   const [loading, setLoading] = useState(Boolean(normalizedCode));
@@ -22,6 +22,7 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
     if (!normalizedCode || invalidatedCode === normalizedCode) return null;
     return getStoredPlayerSession(normalizedCode);
   }, [normalizedCode, invalidatedCode]);
+  const effectiveSession = options?.tableView ? null : session;
 
   useEffect(() => {
     setUnauthorized(false);
@@ -45,7 +46,7 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
     setError(null);
 
     api
-      .getMatchState(normalizedCode, session?.token, controller.signal)
+      .getMatchState(normalizedCode, effectiveSession?.token, controller.signal)
       .then((nextState) => {
         if (!controller.signal.aborted) {
           setState(nextState);
@@ -54,7 +55,7 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
       })
       .catch((requestError: unknown) => {
         if (controller.signal.aborted) return;
-        if (requestError instanceof api.ApiError && requestError.status === 401) {
+		if (requestError instanceof api.ApiError && (requestError.status === 401 || requestError.status === 403)) {
           clearStoredPlayerSession(normalizedCode);
           setInvalidatedCode(normalizedCode);
           setUnauthorized(true);
@@ -69,7 +70,7 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
           setLoading(false);
         }
       });
-  }, [invalidatedCode, normalizedCode, session?.token]);
+  }, [effectiveSession?.token, invalidatedCode, normalizedCode]);
 
   useEffect(() => {
     refresh();
@@ -82,8 +83,8 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
   useEffect(() => {
     if (!normalizedCode || !options?.useWs || invalidatedCode === normalizedCode) return;
     let active = true;
-    const subscription: api.MatchSubscription = session
-      ? { mode: "player", token: session.token }
+    const subscription: api.MatchSubscription = effectiveSession
+      ? { mode: "player", token: effectiveSession.token }
       : { mode: "table" };
     const unsubscribe = api.subscribeMatchState(
       normalizedCode,
@@ -102,15 +103,15 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
       active = false;
       unsubscribe();
     };
-  }, [invalidatedCode, normalizedCode, options?.useWs, session?.token]);
+  }, [effectiveSession?.token, invalidatedCode, normalizedCode, options?.useWs]);
 
   return {
     state,
     loading,
     error,
     refresh,
-    session,
-    playerId: session?.playerId ?? null,
+    session: effectiveSession,
+    playerId: effectiveSession?.playerId ?? null,
     unauthorized,
     connectionStatus,
   };

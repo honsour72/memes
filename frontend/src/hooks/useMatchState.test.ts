@@ -68,6 +68,21 @@ describe("useMatchState", () => {
     );
   });
 
+	it("keeps table view public even when this browser has a player session", async () => {
+	  setStoredPlayerSession("ABC", { playerId: "player-1", token: "must-not-leak" });
+	  const { result } = renderHook(() => useMatchState("ABC", { useWs: true, tableView: true }));
+
+	  await waitFor(() => expect(result.current.loading).toBe(false));
+	  expect(api.getMatchState).toHaveBeenCalledWith("ABC", undefined, expect.any(AbortSignal));
+	  expect(api.subscribeMatchState).toHaveBeenCalledWith(
+		"ABC",
+		{ mode: "table" },
+		expect.any(Function),
+		expect.any(Function),
+	  );
+	  expect(result.current.session).toBeNull();
+	});
+
   it("clears only the current session on 401", async () => {
     setStoredPlayerSession("ABC", { playerId: "player-1", token: "expired-token" });
     setStoredPlayerSession("XYZ", { playerId: "player-2", token: "valid-token" });

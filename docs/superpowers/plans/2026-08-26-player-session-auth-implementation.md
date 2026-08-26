@@ -711,7 +711,7 @@ git commit -m "feat: use secure player sessions in frontend client"
 - Lobby определяет права через `state.match.hostPlayerId`
 - Table view подписывается только с `{mode: "table"}`
 
-- [ ] **Шаг 1: написать failing-тест страницы создания**
+- [x] **Шаг 1: написать failing-тест страницы создания**
 
 Через Testing Library и `MemoryRouter` заполнить имя организатора, отправить форму, вернуть mock response с `playerToken` и проверить:
 
@@ -721,7 +721,7 @@ expect(getStoredPlayerSession("ABC12345")).toEqual({ playerId: "host-1", token: 
 expect(screen.getByTestId("location")).toHaveTextContent("/match/ABC12345/lobby");
 ```
 
-- [ ] **Шаг 2: написать failing-тесты join и lobby roles**
+- [x] **Шаг 2: написать failing-тесты join и lobby roles**
 
 - join сохраняет `{playerId, token}`;
 - восстановление вызывает `getMatchState(code, token)`, а не с player ID;
@@ -729,13 +729,13 @@ expect(screen.getByTestId("location")).toHaveTextContent("/match/ABC12345/lobby"
 - обычный игрок не видит host controls;
 - start/kick/leave получают `session.token`.
 
-- [ ] **Шаг 3: подтвердить RED**
+- [x] **Шаг 3: подтвердить RED**
 
 Выполнить: `cd frontend && npm test -- --run src/ui/pages/CreateMatchPage.test.tsx src/ui/pages/JoinMatchPage.test.tsx src/ui/pages/LobbyPage.test.tsx`
 
 Ожидается: `FAIL`, потому что страницы ещё хранят только `playerId`.
 
-- [ ] **Шаг 4: изменить create/join flow**
+- [x] **Шаг 4: изменить create/join flow**
 
 В CreateMatch добавить обязательное имя организатора и включить `displayName` в body. После ответа:
 
@@ -749,13 +749,13 @@ navigate(`/match/${data.match.code}/lobby`, { replace: true });
 
 Join выполняет тот же storage-вызов с кодом маршрута.
 
-- [ ] **Шаг 5: заменить вызовы всех игровых страниц**
+- [x] **Шаг 5: заменить вызовы всех игровых страниц**
 
 Lobby, Play и Results используют `session.token` для start, submit, vote, leader-pick, skip, leave, kick и rate. UI сравнивает публичный `session.playerId` с `hostPlayerId`/`leaderPlayerId`, но не передаёт его как caller credential.
 
 При `unauthorized=true` Lobby, Play и Results переходят в `/match/:code`. TableView вызывает hook с `{ useWs: true, tableView: true }` и никогда не читает session.
 
-- [ ] **Шаг 6: проверить GREEN страниц и TypeScript**
+- [x] **Шаг 6: проверить GREEN страниц и TypeScript**
 
 Выполнить:
 
@@ -768,7 +768,7 @@ npm run build
 
 Ожидается: unit-тесты и production build проходят.
 
-- [ ] **Шаг 7: зафиксировать задачу**
+- [x] **Шаг 7: зафиксировать задачу**
 
 ```bash
 git add frontend/src/ui/pages frontend/src/api/types.ts
