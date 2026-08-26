@@ -789,11 +789,11 @@ git commit -m "feat: connect game pages to player sessions"
 - Документация описывает Bearer/WS subscribe contract и host permissions
 - E2E create flow вводит имя организатора и попадает в lobby
 
-- [ ] **Шаг 1: обновить E2E create smoke test под новый контракт**
+- [x] **Шаг 1: обновить E2E create smoke test под новый контракт**
 
 Тест вводит имя `Host`, создаёт матч, проверяет URL `/match/<code>/lobby`, наличие организатора и invite link. Network interception дополнительно проверяет отсутствие `X-Player-ID`.
 
-- [ ] **Шаг 2: обновить документацию без legacy-контракта**
+- [x] **Шаг 2: обновить документацию без legacy-контракта**
 
 README и AGENTS описывают:
 
@@ -805,7 +805,7 @@ Table first frame: {"type":"subscribe","mode":"table"}
 
 Удалить утверждения, что UUID из join сам по себе идентифицирует игрока.
 
-- [ ] **Шаг 3: статически доказать удаление небезопасного контракта**
+- [x] **Шаг 3: статически доказать удаление небезопасного контракта**
 
 Выполнить:
 
@@ -815,7 +815,7 @@ rg -n 'X-Player-ID|[?&]playerId=|Query\(\)\.Get\("playerId"\)' backend frontend/
 
 Ожидается: нет совпадений, кроме отрицательных assertions в тестах и исторического design-документа.
 
-- [ ] **Шаг 4: поднять только PostgreSQL и проверить baseline migration**
+- [x] **Шаг 4: поднять только PostgreSQL и проверить baseline migration**
 
 ```bash
 docker compose up -d db
@@ -825,7 +825,7 @@ TEST_DATABASE_URL='postgres://memes:memes@localhost:5432/memes?sslmode=disable' 
 
 Тест создаёт и удаляет только `player_auth_schema_test`; существующие таблицы пользователя не трогает.
 
-- [ ] **Шаг 5: выполнить полный backend verification gate**
+- [x] **Шаг 5: выполнить полный backend verification gate**
 
 ```bash
 cd backend
@@ -837,7 +837,7 @@ go vet ./...
 
 Ожидается: все команды завершаются с кодом `0`.
 
-- [ ] **Шаг 6: выполнить полный frontend verification gate**
+- [x] **Шаг 6: выполнить полный frontend verification gate**
 
 ```bash
 cd frontend
@@ -849,7 +849,7 @@ npm run test:e2e -- create-match.spec.ts
 
 Ожидается: unit tests, TypeScript/Vite build и create-match E2E завершаются с кодом `0`.
 
-- [ ] **Шаг 7: проверить diff и зафиксировать пакет**
+- [x] **Шаг 7: проверить diff и зафиксировать пакет**
 
 ```bash
 git diff --check
