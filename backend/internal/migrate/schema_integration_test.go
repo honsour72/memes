@@ -21,20 +21,20 @@ func TestBaselinePlayerSessionSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
-	defer db.Close()
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 
 	const schema = "player_auth_schema_test"
+	t.Cleanup(func() {
+		_, _ = db.Exec(`DROP SCHEMA IF EXISTS ` + schema + ` CASCADE`)
+		_ = db.Close()
+	})
 	if _, err := db.Exec(`DROP SCHEMA IF EXISTS ` + schema + ` CASCADE`); err != nil {
 		t.Fatalf("drop stale test schema: %v", err)
 	}
 	if _, err := db.Exec(`CREATE SCHEMA ` + schema); err != nil {
 		t.Fatalf("create test schema: %v", err)
 	}
-	t.Cleanup(func() {
-		_, _ = db.Exec(`DROP SCHEMA IF EXISTS ` + schema + ` CASCADE`)
-	})
 	if _, err := db.Exec(`SET search_path TO ` + schema + `, public`); err != nil {
 		t.Fatalf("set search_path: %v", err)
 	}

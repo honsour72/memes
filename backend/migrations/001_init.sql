@@ -3,8 +3,6 @@
 -- This migration intentionally creates only structure. Memes, tags and
 -- situations are managed manually through the admin panel.
 
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
 CREATE TYPE match_status AS ENUM ('waiting_for_players', 'in_progress', 'completed', 'abandoned');
 CREATE TYPE winner_selection_mode AS ENUM ('leader_only', 'vote_only', 'leader_and_vote');
 CREATE TYPE tag_applies_to AS ENUM ('meme', 'situation', 'both');
@@ -14,7 +12,7 @@ CREATE TYPE suggestion_kind AS ENUM ('meme', 'situation');
 CREATE TYPE situation_tag_mode AS ENUM ('only_selected', 'selected_plus_all', 'any');
 
 CREATE TABLE users (
-    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email           TEXT UNIQUE,
     password_hash   TEXT,
     display_name    TEXT NOT NULL,
@@ -28,7 +26,7 @@ CREATE UNIQUE INDEX idx_users_oauth ON users(oauth_provider, oauth_subject)
 WHERE oauth_provider IS NOT NULL;
 
 CREATE TABLE tags (
-    id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     slug             TEXT NOT NULL UNIQUE,
     label            TEXT NOT NULL,
     applies_to       tag_applies_to NOT NULL DEFAULT 'both',
@@ -40,7 +38,7 @@ CREATE TABLE tags (
 );
 
 CREATE TABLE memes (
-    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     title       TEXT,
     image_url   TEXT NOT NULL,
     image_sha256 TEXT UNIQUE,
@@ -50,7 +48,7 @@ CREATE TABLE memes (
 );
 
 CREATE TABLE situations (
-    id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     text        TEXT NOT NULL,
     language    TEXT,
     is_active   BOOLEAN NOT NULL DEFAULT TRUE,
@@ -74,7 +72,7 @@ CREATE TABLE situation_tags (
 CREATE INDEX idx_situation_tags_tag ON situation_tags(tag_id);
 
 CREATE TABLE matches (
-    id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     code                 TEXT NOT NULL UNIQUE,
     creator_user_id      UUID REFERENCES users(id) ON DELETE SET NULL,
     status               match_status NOT NULL DEFAULT 'waiting_for_players',
@@ -94,7 +92,7 @@ CREATE TABLE matches (
 );
 
 CREATE TABLE players (
-    id                     UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     match_id               UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
     user_id                UUID REFERENCES users(id) ON DELETE SET NULL,
     display_name           TEXT NOT NULL,
@@ -113,7 +111,7 @@ ALTER TABLE matches
     FOREIGN KEY (host_player_id) REFERENCES players(id) ON DELETE SET NULL;
 
 CREATE TABLE rounds (
-    id                    UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     match_id              UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
     round_index           INT NOT NULL,
     leader_player_id      UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -128,7 +126,7 @@ CREATE TABLE rounds (
 CREATE UNIQUE INDEX idx_rounds_match_index ON rounds(match_id, round_index);
 
 CREATE TABLE round_submissions (
-    id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     round_id      UUID NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,
     player_id     UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
     meme_id       UUID NOT NULL REFERENCES memes(id) ON DELETE CASCADE,
@@ -137,7 +135,7 @@ CREATE TABLE round_submissions (
 );
 
 CREATE TABLE round_votes (
-    id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     round_id          UUID NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,
     voter_player_id   UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
     submission_id     UUID NOT NULL REFERENCES round_submissions(id) ON DELETE CASCADE,
@@ -167,7 +165,7 @@ CREATE TABLE favorites_situations (
 );
 
 CREATE TABLE suggestions (
-    id                 UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     kind               suggestion_kind NOT NULL DEFAULT 'meme',
     title              TEXT,
     image_url          TEXT,
@@ -194,7 +192,7 @@ CREATE INDEX idx_suggestions_status_created ON suggestions(status, created_at DE
 CREATE INDEX idx_suggestions_kind_status_created ON suggestions(kind, status, created_at DESC);
 
 CREATE TABLE situation_ratings (
-    id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     situation_id  UUID NOT NULL REFERENCES situations(id) ON DELETE CASCADE,
     match_id      UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
     player_id     UUID REFERENCES players(id) ON DELETE SET NULL,
