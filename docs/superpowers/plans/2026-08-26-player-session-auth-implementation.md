@@ -158,6 +158,8 @@ git commit -m "feat: add secure player session tokens"
 **Файлы:**
 - Изменить: `backend/internal/store/store.go`
 - Изменить: `backend/internal/store/store_test.go`
+- Изменить: `backend/internal/game/engine_test.go`
+- Изменить: `backend/internal/httpapi/httpapi_test.go`
 
 **Интерфейсы:**
 - Изменяет: `store.Match` получает `HostPlayerID sql.NullString`
@@ -168,7 +170,7 @@ git commit -m "feat: add secure player session tokens"
 - Создаёт: `createMatchTx(ctx context.Context, tx *sql.Tx, params CreateMatchParams) (*Match, error)`
 - Создаёт: `createPlayerTx(ctx context.Context, tx *sql.Tx, params CreatePlayerParams, joinOrder int) (*Player, error)`
 
-- [ ] **Шаг 1: написать failing-тест транзакции создания матча и host**
+- [x] **Шаг 1: написать failing-тест транзакции создания матча и host**
 
 SQLMock ожидает `BEGIN`, INSERT матча, INSERT игрока с `session_token_hash`, UPDATE `host_player_id`, `COMMIT` и проверяет `HostPlayerID`/`JoinOrder == 1`. Отдельный тест возвращает ошибку на INSERT игрока и ожидает `ROLLBACK`.
 
@@ -179,7 +181,7 @@ if !m.HostPlayerID.Valid || m.HostPlayerID.String != host.ID { t.Fatalf("host mi
 if host.JoinOrder != 1 { t.Fatalf("join order: %d", host.JoinOrder) }
 ```
 
-- [ ] **Шаг 2: написать failing-тесты lookup и передачи host**
+- [x] **Шаг 2: написать failing-тесты lookup и передачи host**
 
 ```go
 player, err := s.GetPlayerBySessionTokenHash(ctx, []byte("hash"))
@@ -191,13 +193,13 @@ if err != nil || newHost != "player-2" { t.Fatalf("transfer: %q %v", newHost, er
 
 SQL передачи должен блокировать матч и игроков, деактивировать target, выбрать активного игрока с минимальным `join_order` и обновить host в одной транзакции.
 
-- [ ] **Шаг 3: подтвердить RED**
+- [x] **Шаг 3: подтвердить RED**
 
 Выполнить: `cd backend && go test ./internal/store -run 'Test(CreateMatchWithHost|GetPlayerBySessionTokenHash|DeactivatePlayerAndTransferHost)' -v`
 
 Ожидается: `FAIL` из-за отсутствующих методов и поля `HostPlayerID`.
 
-- [ ] **Шаг 4: обновить scans матчей и игроков**
+- [x] **Шаг 4: обновить scans матчей и игроков**
 
 Все SELECT/RETURNING матча используют единый порядок с `host_player_id`:
 
@@ -211,7 +213,7 @@ FROM matches
 
 Hash не добавляется в публичную структуру `Player`; lookup выбирает обычные поля игрока по `session_token_hash = $1`.
 
-- [ ] **Шаг 5: реализовать атомарное создание**
+- [x] **Шаг 5: реализовать атомарное создание**
 
 ```go
 func (s *Store) CreateMatchWithHost(ctx context.Context, p CreateMatchParams, displayName string, tokenHash []byte) (*Match, *Player, error) {
@@ -234,20 +236,20 @@ func (s *Store) CreateMatchWithHost(ctx context.Context, p CreateMatchParams, di
 }
 ```
 
-- [ ] **Шаг 6: реализовать lookup и передачу host**
+- [x] **Шаг 6: реализовать lookup и передачу host**
 
 `DeactivatePlayerAndTransferHost` использует `SELECT host_player_id FROM matches WHERE id = $1 FOR UPDATE`, обновляет `players.is_active`, выбирает `ORDER BY join_order LIMIT 1 FOR UPDATE` и меняет host только если вышел текущий host.
 
-- [ ] **Шаг 7: проверить GREEN и весь store**
+- [x] **Шаг 7: проверить GREEN и весь store**
 
 Выполнить: `cd backend && go test ./internal/store -v`
 
-Ожидается: новые и существующие store-тесты проходят после обновления общих row fixtures на `host_player_id`.
+Ожидается: новые и существующие store-тесты проходят после обновления общих row fixtures на `host_player_id`. Затем `go test ./...` проходит после механического обновления тех же match fixtures в `game` и `httpapi`.
 
-- [ ] **Шаг 8: зафиксировать задачу**
+- [x] **Шаг 8: зафиксировать задачу**
 
 ```bash
-git add backend/internal/store/store.go backend/internal/store/store_test.go
+git add backend/internal/store/store.go backend/internal/store/store_test.go backend/internal/game/engine_test.go backend/internal/httpapi/httpapi_test.go
 git commit -m "feat: persist player sessions and match host"
 ```
 

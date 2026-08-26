@@ -1,0 +1,427 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+)
+
+func TestCountPlayers(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM players WHERE match_id`).
+		WithArgs("match-123").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+
+	count, err := s.CountPlayers(ctx, "match-123")
+	if err != nil {
+		t.Fatalf("CountPlayers: %v", err)
+	}
+	if count != 3 {
+		t.Errorf("CountPlayers: want 3, got %d", count)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestDealHandsForMatchDealsUniqueMemesAcrossActivePlayers(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at\s+FROM matches WHERE id = \$1`).
+		WithArgs("match-123").
+		WillReturnRows(storeMatchRows("match-123"))
+	mock.ExpectQuery(`SELECT id, match_id, display_name, join_order, score, is_active, COALESCE\(current_hand_meme_ids, '\{\}'\), created_at\s+FROM players WHERE match_id = \$1 ORDER BY join_order`).
+		WithArgs("match-123").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
+		}).
+			AddRow("player-1", "match-123", "Alice", 1, 0, true, "{}", time.Now()).
+			AddRow("player-2", "match-123", "Bob", 2, 0, true, "{}", time.Now()).
+			AddRow("player-3", "match-123", "Cara", 3, 0, false, "{}", time.Now()))
+	mock.ExpectQuery(`SELECT id, title, image_url FROM memes\s+WHERE is_active = TRUE AND NOT \(id = ANY\(\$1::uuid\[\]\)\) AND NOT EXISTS`).
+		WithArgs("{}", 4).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "title", "image_url"}).
+			AddRow("meme-1", "One", "/one.png").
+			AddRow("meme-2", "Two", "/two.png").
+			AddRow("meme-3", "Three", "/three.png").
+			AddRow("meme-4", "Four", "/four.png"))
+	mock.ExpectExec(`UPDATE players SET current_hand_meme_ids = \$1 WHERE id = \$2`).
+		WithArgs(`{"meme-1","meme-2"}`, "player-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE players SET current_hand_meme_ids = \$1 WHERE id = \$2`).
+		WithArgs(`{"meme-3","meme-4"}`, "player-2").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	if err := s.DealHandsForMatch(ctx, "match-123", 2); err != nil {
+		t.Fatalf("DealHandsForMatch: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestAddRandomMemeToActivePlayerHandsTopsUpOnlyMissingCardsAndExcludesPlayedMemes(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at\s+FROM matches WHERE id = \$1`).
+		WithArgs("match-123").
+		WillReturnRows(storeMatchRows("match-123"))
+	mock.ExpectQuery(`SELECT id, match_id, display_name, join_order, score, is_active, COALESCE\(current_hand_meme_ids, '\{\}'\), created_at\s+FROM players WHERE match_id = \$1 ORDER BY join_order`).
+		WithArgs("match-123").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
+		}).
+			AddRow("player-1", "match-123", "Alice", 1, 0, true, "{meme-1,meme-2,meme-3,meme-4,meme-5,meme-6}", time.Now()).
+			AddRow("player-2", "match-123", "Bob", 2, 0, true, "{meme-7,meme-8,meme-9,meme-10,meme-11}", time.Now()).
+			AddRow("player-3", "match-123", "Cara", 3, 0, false, "{meme-12}", time.Now()))
+	mock.ExpectQuery(`SELECT DISTINCT rs.meme_id\s+FROM round_submissions rs\s+JOIN rounds r ON r.id = rs.round_id\s+WHERE r.match_id = \$1`).
+		WithArgs("match-123").
+		WillReturnRows(sqlmock.NewRows([]string{"meme_id"}).AddRow("meme-played"))
+	mock.ExpectQuery(`SELECT id, title, image_url FROM memes\s+WHERE is_active = TRUE AND NOT \(id = ANY\(\$1::uuid\[\]\)\) AND NOT EXISTS`).
+		WithArgs(`{"meme-played","meme-1","meme-2","meme-3","meme-4","meme-5","meme-6","meme-7","meme-8","meme-9","meme-10","meme-11"}`, 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "title", "image_url"}).
+			AddRow("meme-13", "Thirteen", "/13.png"))
+	mock.ExpectExec(`UPDATE players SET current_hand_meme_ids = \$1 WHERE id = \$2`).
+		WithArgs(`{"meme-7","meme-8","meme-9","meme-10","meme-11","meme-13"}`, "player-2").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	if err := s.AddRandomMemeToActivePlayerHands(ctx, "match-123"); err != nil {
+		t.Fatalf("AddRandomMemeToActivePlayerHands: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestGetRandomMemesForHandExcludesExplicitTagsWhenNoTagsSelected(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT id, title, image_url FROM memes\s+WHERE is_active = TRUE AND NOT \(id = ANY\(\$1::uuid\[\]\)\) AND NOT EXISTS \(\s+SELECT 1 FROM meme_tags mt\s+JOIN tags t ON t.id = mt.tag_id\s+WHERE mt.meme_id = memes.id AND t.requires_explicit_selection = TRUE\s+\)\s+ORDER BY random\(\) LIMIT \$2`).
+		WithArgs("{}", 2).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "title", "image_url"}).
+			AddRow("meme-1", "Public", "/public.png"))
+
+	memes, err := s.GetRandomMemesForHand(ctx, 2, nil)
+	if err != nil {
+		t.Fatalf("GetRandomMemesForHand: %v", err)
+	}
+	if len(memes) != 1 || memes[0].ID != "meme-1" {
+		t.Fatalf("memes: got %+v", memes)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestGetRandomMemesForHandSelectedTagStillExcludesUnselectedExplicitTags(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT m.id, m.title, m.image_url FROM memes m\s+WHERE m.is_active = TRUE AND NOT \(m.id = ANY\(\$1::uuid\[\]\)\) AND EXISTS \(\s+SELECT 1 FROM meme_tags mt\s+WHERE mt.meme_id = m.id AND mt.tag_id = ANY\(\$2::uuid\[\]\)\s+\) AND NOT EXISTS \(\s+SELECT 1 FROM meme_tags mt\s+JOIN tags t ON t.id = mt.tag_id\s+WHERE mt.meme_id = m.id\s+AND t.requires_explicit_selection = TRUE\s+AND NOT \(mt.tag_id = ANY\(\$2::uuid\[\]\)\)\s+\)\s+ORDER BY random\(\) LIMIT \$3`).
+		WithArgs("{}", `{"safe-tag"}`, 2).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "title", "image_url"}).
+			AddRow("meme-1", "Safe", "/safe.png"))
+
+	memes, err := s.GetRandomMemesForHand(ctx, 2, []string{"safe-tag"})
+	if err != nil {
+		t.Fatalf("GetRandomMemesForHand: %v", err)
+	}
+	if len(memes) != 1 || memes[0].ID != "meme-1" {
+		t.Fatalf("memes: got %+v", memes)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestCreateTagRejectsConflictingDefaults(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	_, err = s.CreateTag(ctx, CreateTagParams{
+		Slug:                      "conflict",
+		Label:                     "Conflict",
+		AppliesTo:                 "both",
+		IsSafeDefault:             true,
+		RequiresExplicitSelection: true,
+	})
+	if err == nil {
+		t.Fatal("CreateTag: want validation error, got nil")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestUpdateTagRejectsConflictingDefaults(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	now := time.Now()
+	mock.ExpectQuery(`SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, created_at\s+FROM tags WHERE id = \$1`).
+		WithArgs("tag-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "slug", "label", "applies_to", "is_filterable", "is_safe_default", "requires_explicit_selection", "created_at",
+		}).AddRow("tag-1", "safe", "Safe", "both", true, true, false, now))
+
+	explicit := true
+	_, err = s.UpdateTag(ctx, "tag-1", UpdateTagParams{RequiresExplicitSelection: &explicit})
+	if err == nil {
+		t.Fatal("UpdateTag: want validation error, got nil")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestDealHandsForMatchReturnsStoreErrorBeforeDealing(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at\s+FROM matches WHERE id = \$1`).
+		WithArgs("match-123").
+		WillReturnError(sql.ErrConnDone)
+
+	if err := s.DealHandsForMatch(ctx, "match-123", 2); err == nil {
+		t.Fatal("DealHandsForMatch: want store error, got nil")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestGetMatchByCode_NotFound(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT .* FROM matches WHERE code`).
+		WithArgs("NOTFOUND").
+		WillReturnError(sql.ErrNoRows)
+
+	m, err := s.GetMatchByCode(ctx, "NOTFOUND")
+	if err != nil {
+		t.Fatalf("GetMatchByCode: %v", err)
+	}
+	if m != nil {
+		t.Errorf("GetMatchByCode: want nil, got %+v", m)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestCreateMatchWithHostCommitsMatchPlayerAndHostTogether(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	now := time.Now()
+	tokenHash := []byte("01234567890123456789012345678901")
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO matches .*RETURNING id, code, status, game_started_at, host_player_id`).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
+			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
+			"situation_tag_ids", "situation_tag_mode", "created_at",
+		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
+		WithArgs("match-1", "Alice", tokenHash, 1).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
+		}).AddRow("player-1", "match-1", "Alice", 1, 0, true, "{}", now))
+	mock.ExpectExec(`UPDATE matches SET host_player_id = \$1 WHERE id = \$2`).
+		WithArgs("player-1", "match-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	s := New(db)
+	limit := 10
+	match, host, err := s.CreateMatchWithHost(context.Background(), CreateMatchParams{
+		MaxPlayers:       4,
+		CardHandSize:     6,
+		SituationLimit:   &limit,
+		WinnerMode:       "leader_only",
+		SituationTagMode: "any",
+	}, "Alice", tokenHash)
+	if err != nil {
+		t.Fatalf("CreateMatchWithHost: %v", err)
+	}
+	if !match.HostPlayerID.Valid || match.HostPlayerID.String != host.ID {
+		t.Fatalf("host mismatch: match=%+v player=%+v", match.HostPlayerID, host)
+	}
+	if host.JoinOrder != 1 {
+		t.Fatalf("host join order: got %d, want 1", host.JoinOrder)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestCreateMatchWithHostRollsBackWhenPlayerInsertFails(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	now := time.Now()
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO matches .*RETURNING id, code, status, game_started_at, host_player_id`).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
+			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
+			"situation_tag_ids", "situation_tag_mode", "created_at",
+		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
+		WillReturnError(errors.New("player insert failed"))
+	mock.ExpectRollback()
+
+	s := New(db)
+	limit := 10
+	_, _, err = s.CreateMatchWithHost(context.Background(), CreateMatchParams{
+		MaxPlayers:       4,
+		CardHandSize:     6,
+		SituationLimit:   &limit,
+		WinnerMode:       "leader_only",
+		SituationTagMode: "any",
+	}, "Alice", []byte("01234567890123456789012345678901"))
+	if err == nil {
+		t.Fatal("CreateMatchWithHost: want player insert error")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestGetPlayerBySessionTokenHashFindsOwner(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	now := time.Now()
+	tokenHash := []byte("01234567890123456789012345678901")
+	mock.ExpectQuery(`FROM players WHERE session_token_hash = \$1`).
+		WithArgs(tokenHash).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
+		}).AddRow("player-2", "match-1", "Bob", 2, 0, true, "{}", now))
+
+	player, err := New(db).GetPlayerBySessionTokenHash(context.Background(), tokenHash)
+	if err != nil {
+		t.Fatalf("GetPlayerBySessionTokenHash: %v", err)
+	}
+	if player == nil || player.ID != "player-2" {
+		t.Fatalf("GetPlayerBySessionTokenHash: got %+v, want player-2", player)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestDeactivatePlayerAndTransferHostSelectsEarliestActivePlayer(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT host_player_id FROM matches WHERE id = \$1 FOR UPDATE`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"host_player_id"}).AddRow("player-1"))
+	mock.ExpectExec(`UPDATE players SET is_active = FALSE WHERE id = \$1 AND match_id = \$2`).
+		WithArgs("player-1", "match-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT id FROM players .*ORDER BY join_order LIMIT 1 FOR UPDATE`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("player-2"))
+	mock.ExpectExec(`UPDATE matches SET host_player_id = \$1, updated_at = now\(\) WHERE id = \$2`).
+		WithArgs("player-2", "match-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	newHostID, err := New(db).DeactivatePlayerAndTransferHost(context.Background(), "match-1", "player-1")
+	if err != nil {
+		t.Fatalf("DeactivatePlayerAndTransferHost: %v", err)
+	}
+	if newHostID != "player-2" {
+		t.Fatalf("new host: got %q, want player-2", newHostID)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func storeMatchRows(matchID string) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
+		"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids", "situation_tag_ids", "situation_tag_mode", "created_at",
+	}).AddRow(matchID, "ABC12345", "waiting_for_players", nil, nil, 3, 6, 15, nil, "leader_only", "{}", "{}", "{}", "only_selected", time.Now())
+}
