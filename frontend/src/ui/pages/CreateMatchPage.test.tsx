@@ -75,6 +75,26 @@ describe("CreateMatchPage", () => {
 
     await waitFor(() => expect(api.createMatch).toHaveBeenCalledWith(expect.objectContaining({ displayName: "Alice" })));
     expect(getStoredPlayerSession("ABC12345")).toEqual({ playerId: "host-1", token: "host-token" });
-	expect((await screen.findByTestId("location")).textContent).toBe("/match/ABC12345/lobby");
+    expect((await screen.findByTestId("location")).textContent).toBe("/match/ABC12345/lobby");
+  });
+
+  it("falls back to unfiltered situations on a fresh database without tags", async () => {
+    vi.mocked(admin.listPublicTags).mockResolvedValue([]);
+    render(
+      <MemoryRouter initialEntries={["/create"]}>
+        <Routes>
+          <Route path="/create" element={<CreateMatchPage />} />
+          <Route path="*" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(await screen.findByLabelText("Имя организатора"), { target: { value: "Alice" } });
+    await waitFor(() => expect(admin.listPublicTags).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Создать игру" }));
+
+    await waitFor(() =>
+      expect(api.createMatch).toHaveBeenCalledWith(expect.objectContaining({ situationTagMode: "any" })),
+    );
   });
 });

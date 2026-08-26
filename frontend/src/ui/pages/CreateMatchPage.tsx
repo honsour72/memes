@@ -109,6 +109,9 @@ export const CreateMatchPage: React.FC = () => {
         setTags(list);
         setMemeTagIds(defaultMemeTags);
         setSituationTagIds(defaultSituationTags);
+        if (defaultSituationTags.length === 0) {
+          setSituationTagMode("any");
+        }
       })
       .catch(() => setTags([]))
       .finally(() => setTagsInitialized(true));
