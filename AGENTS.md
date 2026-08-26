@@ -43,7 +43,7 @@ The backend loads `.env` from its CWD via `godotenv`, so always run it from `bac
   - `state.go`: `buildMatchState` composes the full `MatchState` DTO. Submission meme details are **only** included once the round is `waiting_for_decision`, and author IDs/names stay hidden until the round has completed. Before decision only `submittedPlayerIds`/`submittedCount`/`hasSubmitted` are exposed. Personalized vote state stops offering another vote after the first one is recorded.
   - `player_auth.go`: parses `Authorization: Bearer <playerToken>`, hashes the raw token and verifies active-player membership in the requested match. Public UUIDs are never credentials.
   - `ws.go`: `MatchHub` is an in-memory `code -> set[client]` map with RW mutex. A connection is added only after its first frame is validated: `{"type":"subscribe","mode":"player","token":"..."}` or public read-only `{"type":"subscribe","mode":"table"}`. `BroadcastToMatch` calls its state builder once per unique authenticated `playerID`, so each player gets personalized state including `myHand`. **Keep-alive**: server pings every 25s (`wsPingInterval`), read deadline 60s, write deadline 10s. Pong handler extends the read deadline.
-  - `admin.go`: `Admin` struct with `requireAdmin` middleware accepting either signed admin session cookie or Bearer `ADMIN_TOKEN`. Upload handler accepts multipart (`file`) or JSON (`imageUrl` with optional download-to-local). Validates MIME via `http.DetectContentType` and dimensions via `image.DecodeConfig` (min 200×200, max 5 MB, jpeg/png/gif/webp). Soft-delete only (`is_active=false`) because `round_submissions.meme_id` FKs mean past games must still render.
+  - `admin.go`: `Admin` struct with `requireAdmin` middleware accepting either signed admin session cookie or Bearer `ADMIN_TOKEN`. Upload handler accepts multipart (`file`) or JSON (`imageUrl` with optional download-to-local). Validates MIME via `http.DetectContentType` and dimensions via `image.DecodeConfig` (min 200×200, max 5 MB, jpeg/png/gif/webp). `DELETE` archives memes, situations and tags via `is_active=false`; records, tag links and stored images remain available for game history and restoration.
   - `placeholder.go`: generated SVG endpoint `/static/placeholder/<hexcolor>/<label>`. Replaces placehold.co URLs that may be geo-blocked.
 
 Every state-changing HTTP handler does: action → `broadcastState(code)` (goroutine) → return JSON to the caller. The HTTP response is fast while updates push to all subscribers.
@@ -76,10 +76,11 @@ Every state-changing HTTP handler does: action → `broadcastState(code)` (gorou
 - `players.current_hand_meme_ids` is a `UUID[]`; `SetPlayerHand` / `RemoveMemeFromHandAndDrawOne` mutate it. Draw happens **after** submission so the hand always has `card_hand_size` cards during the round.
 - `round_winners` supports ties (composite PK on `round_id`, `player_id`).
 - `round_submissions` has `UNIQUE(round_id, player_id)` — one meme per player per round.
+- Historical content references use `ON DELETE RESTRICT` for `rounds.situation_id` and `round_submissions.meme_id`; admin deletion must archive instead of removing rows.
 - `round_votes` has `UNIQUE(round_id, voter_player_id)` — one vote per voter per round. `Store.AddVote` accepts only another player's submission from the same round.
 - Situations are not repeated within a match: `GetRandomSituationForMatch` excludes IDs in the `rounds` table for that match.
 - Seed placeholder memes are historical fallback rows; migration `008_deactivate_placeholder_memes.sql` deactivates `/static/placeholder/%` memes so new games use imported/uploaded real images.
-- Tag taxonomy: single flat `tags` table with `applies_to enum('meme'|'situation'|'both')`, `is_filterable` (gates the public CreateMatch picker), and `is_safe_default` (auto-selected when the picker is left empty). Memes/situations link via `meme_tags`/`situation_tags` junctions.
+- Tag taxonomy: single flat `tags` table with `applies_to enum('meme'|'situation'|'both')`, `is_filterable` (gates the public CreateMatch picker), `is_safe_default` (auto-selected when the picker is left empty), and `is_active` (archives a tag without removing content links). Memes/situations link via `meme_tags`/`situation_tags` junctions.
 
 ### Environment variables
 

@@ -1129,6 +1129,7 @@ type Tag struct {
 	IsFilterable              bool
 	IsSafeDefault             bool
 	RequiresExplicitSelection bool
+	IsActive                  bool
 	CreatedAt                 time.Time
 }
 
@@ -1139,11 +1140,17 @@ type ListTagsOpts struct {
 	// FilterableOnly omits tags with is_filterable=false. Used by the public
 	// CreateMatch endpoint so internal grouping tags don't show up.
 	FilterableOnly bool
+	// IncludeArchived is reserved for the admin taxonomy view. Public callers
+	// leave it false so archived tags cannot be selected for new matches.
+	IncludeArchived bool
 }
 
 func (s *Store) ListTags(ctx context.Context, opts ListTagsOpts) ([]Tag, error) {
-	q := `SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, created_at FROM tags WHERE 1=1`
+	q := `SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, is_active, created_at FROM tags WHERE 1=1`
 	var args []interface{}
+	if !opts.IncludeArchived {
+		q += " AND is_active = TRUE"
+	}
 	if opts.AppliesTo != "" {
 		args = append(args, opts.AppliesTo)
 		q += fmt.Sprintf(" AND (applies_to = $%d OR applies_to = 'both')", len(args))
@@ -1160,7 +1167,7 @@ func (s *Store) ListTags(ctx context.Context, opts ListTagsOpts) ([]Tag, error) 
 	var out []Tag
 	for rows.Next() {
 		var t Tag
-		if err := rows.Scan(&t.ID, &t.Slug, &t.Label, &t.AppliesTo, &t.IsFilterable, &t.IsSafeDefault, &t.RequiresExplicitSelection, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Slug, &t.Label, &t.AppliesTo, &t.IsFilterable, &t.IsSafeDefault, &t.RequiresExplicitSelection, &t.IsActive, &t.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -1187,10 +1194,10 @@ func (s *Store) CreateTag(ctx context.Context, p CreateTagParams) (*Tag, error) 
 	row := s.DB.QueryRowContext(ctx, `
 		INSERT INTO tags (slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, created_at
+		RETURNING id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, is_active, created_at
 	`, p.Slug, p.Label, p.AppliesTo, p.IsFilterable, p.IsSafeDefault, p.RequiresExplicitSelection)
 	var t Tag
-	if err := row.Scan(&t.ID, &t.Slug, &t.Label, &t.AppliesTo, &t.IsFilterable, &t.IsSafeDefault, &t.RequiresExplicitSelection, &t.CreatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.Slug, &t.Label, &t.AppliesTo, &t.IsFilterable, &t.IsSafeDefault, &t.RequiresExplicitSelection, &t.IsActive, &t.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &t, nil
@@ -1202,6 +1209,7 @@ type UpdateTagParams struct {
 	IsFilterable              *bool
 	IsSafeDefault             *bool
 	RequiresExplicitSelection *bool
+	IsActive                  *bool
 }
 
 func (s *Store) UpdateTag(ctx context.Context, id string, p UpdateTagParams) (*Tag, error) {
@@ -1245,17 +1253,21 @@ func (s *Store) UpdateTag(ctx context.Context, id string, p UpdateTagParams) (*T
 		args = append(args, *p.RequiresExplicitSelection)
 		sets = append(sets, fmt.Sprintf("requires_explicit_selection = $%d", len(args)))
 	}
+	if p.IsActive != nil {
+		args = append(args, *p.IsActive)
+		sets = append(sets, fmt.Sprintf("is_active = $%d", len(args)))
+	}
 	if len(sets) == 0 {
 		// Nothing to update; just return the current row.
 		return s.getTagByID(ctx, id)
 	}
 	args = append(args, id)
 	q := fmt.Sprintf(`UPDATE tags SET %s WHERE id = $%d
-		RETURNING id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, created_at`,
+		RETURNING id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, is_active, created_at`,
 		strings.Join(sets, ", "), len(args))
 	row := s.DB.QueryRowContext(ctx, q, args...)
 	var t Tag
-	if err := row.Scan(&t.ID, &t.Slug, &t.Label, &t.AppliesTo, &t.IsFilterable, &t.IsSafeDefault, &t.RequiresExplicitSelection, &t.CreatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.Slug, &t.Label, &t.AppliesTo, &t.IsFilterable, &t.IsSafeDefault, &t.RequiresExplicitSelection, &t.IsActive, &t.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &t, nil
@@ -1263,11 +1275,11 @@ func (s *Store) UpdateTag(ctx context.Context, id string, p UpdateTagParams) (*T
 
 func (s *Store) getTagByID(ctx context.Context, id string) (*Tag, error) {
 	row := s.DB.QueryRowContext(ctx, `
-		SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, created_at
+		SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, is_active, created_at
 		FROM tags WHERE id = $1
 	`, id)
 	var t Tag
-	if err := row.Scan(&t.ID, &t.Slug, &t.Label, &t.AppliesTo, &t.IsFilterable, &t.IsSafeDefault, &t.RequiresExplicitSelection, &t.CreatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.Slug, &t.Label, &t.AppliesTo, &t.IsFilterable, &t.IsSafeDefault, &t.RequiresExplicitSelection, &t.IsActive, &t.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -1277,7 +1289,7 @@ func (s *Store) getTagByID(ctx context.Context, id string) (*Tag, error) {
 }
 
 func (s *Store) DeleteTag(ctx context.Context, id string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM tags WHERE id = $1`, id)
+	_, err := s.DB.ExecContext(ctx, `UPDATE tags SET is_active = FALSE WHERE id = $1`, id)
 	return err
 }
 
@@ -1659,7 +1671,7 @@ func (s *Store) GetMemeRaw(ctx context.Context, id string) (*MemeListItem, error
 }
 
 func (s *Store) DeleteMeme(ctx context.Context, id string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM memes WHERE id = $1`, id)
+	_, err := s.DB.ExecContext(ctx, `UPDATE memes SET is_active = FALSE WHERE id = $1`, id)
 	return err
 }
 
@@ -1856,7 +1868,7 @@ func (s *Store) attachSituationTags(ctx context.Context, items []SituationListIt
 }
 
 func (s *Store) DeleteSituation(ctx context.Context, id string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM situations WHERE id = $1`, id)
+	_, err := s.DB.ExecContext(ctx, `UPDATE situations SET is_active = FALSE WHERE id = $1`, id)
 	return err
 }
 

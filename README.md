@@ -232,11 +232,11 @@ is still accepted as a bearer token for trusted scripts and future bot callbacks
 
 Three tabs:
 
-- **Memes** — gallery grid, upload from file/URL, hide/show/delete, edit one
+- **Memes** — gallery grid, upload from file/URL, archive/restore, edit one
   meme's tags, or add/remove tags for several selected memes at once.
 - **Situations** — row editor for text, language, active state and tags, plus
   adding new situations.
-- **Tags** — create, delete, and hide tags from the public game setup picker.
+- **Tags** — create, archive/restore, and hide tags from the public game setup picker.
   The tag namespace is shared between memes and situations.
   Two flags drive behaviour beyond admin browsing:
   - `is_filterable` — tag appears in the public CreateMatch picker. Internal
@@ -301,7 +301,7 @@ Trusted scripts and bot callbacks may also use `Authorization: Bearer <ADMIN_TOK
 | `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/admin/memes[/:id]` | List / create / edit tags+active / soft-delete |
 | `PATCH` | `/api/v1/admin/memes/bulk-tags` | Add/remove tags for multiple memes |
 | `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/admin/situations[/:id]` | List / create / edit text+tags+active / soft-delete |
-| `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/admin/tags[/:id]` | Tag CRUD (`PATCH` updates label/flags) |
+| `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/admin/tags[/:id]` | List / create / edit flags+active / soft-delete |
 
 If neither browser credentials nor `ADMIN_TOKEN` are configured, every admin
 route returns 404.

@@ -33,6 +33,7 @@ describe("CreateMatchPage", () => {
         isFilterable: true,
         isSafeDefault: true,
         requiresExplicitSelection: false,
+        isActive: true,
       },
     ]);
     vi.mocked(api.createMatch).mockResolvedValue({

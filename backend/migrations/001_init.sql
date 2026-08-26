@@ -33,6 +33,7 @@ CREATE TABLE tags (
     is_filterable    BOOLEAN NOT NULL DEFAULT TRUE,
     is_safe_default  BOOLEAN NOT NULL DEFAULT FALSE,
     requires_explicit_selection BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active        BOOLEAN NOT NULL DEFAULT TRUE,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK (NOT (is_safe_default AND requires_explicit_selection))
 );
@@ -115,7 +116,7 @@ CREATE TABLE rounds (
     match_id              UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
     round_index           INT NOT NULL,
     leader_player_id      UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-    situation_id          UUID NOT NULL REFERENCES situations(id) ON DELETE CASCADE,
+    situation_id          UUID NOT NULL REFERENCES situations(id) ON DELETE RESTRICT,
     status                round_status NOT NULL DEFAULT 'waiting_for_leader',
     started_at            TIMESTAMPTZ,
     ended_at              TIMESTAMPTZ,
@@ -129,7 +130,7 @@ CREATE TABLE round_submissions (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     round_id      UUID NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,
     player_id     UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-    meme_id       UUID NOT NULL REFERENCES memes(id) ON DELETE CASCADE,
+    meme_id       UUID NOT NULL REFERENCES memes(id) ON DELETE RESTRICT,
     submitted_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (round_id, player_id)
 );

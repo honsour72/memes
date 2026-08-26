@@ -74,7 +74,7 @@ func TestPublicTagsEndpoint(t *testing.T) {
 	defer db.Close()
 
 	rows := sqlmock.NewRows([]string{
-		"id", "slug", "label", "applies_to", "is_filterable", "is_safe_default", "requires_explicit_selection", "created_at",
+		"id", "slug", "label", "applies_to", "is_filterable", "is_safe_default", "requires_explicit_selection", "is_active", "created_at",
 	}).AddRow(
 		"00000000-0000-0000-0000-000000000001",
 		"tech",
@@ -83,10 +83,11 @@ func TestPublicTagsEndpoint(t *testing.T) {
 		true,
 		true,
 		false,
+		true,
 		time.Now(),
 	)
 	mock.ExpectQuery(regexp.QuoteMeta(
-		`SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, created_at FROM tags WHERE 1=1 AND is_filterable = TRUE ORDER BY label`,
+		`SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, is_active, created_at FROM tags WHERE 1=1 AND is_active = TRUE AND is_filterable = TRUE ORDER BY label`,
 	)).WillReturnRows(rows)
 
 	app := NewAppWithGame(db)

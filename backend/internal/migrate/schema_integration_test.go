@@ -51,6 +51,7 @@ func TestBaselinePlayerSessionSchema(t *testing.T) {
 	}{
 		{table: "matches", column: "host_player_id", dataType: "uuid", isNullable: "YES"},
 		{table: "players", column: "session_token_hash", dataType: "bytea", isNullable: "NO"},
+		{table: "tags", column: "is_active", dataType: "boolean", isNullable: "NO"},
 	}
 	for _, check := range checks {
 		var dataType, isNullable string

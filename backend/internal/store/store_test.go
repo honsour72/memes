@@ -209,11 +209,11 @@ func TestUpdateTagRejectsConflictingDefaults(t *testing.T) {
 	ctx := context.Background()
 
 	now := time.Now()
-	mock.ExpectQuery(`SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, created_at\s+FROM tags WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, is_active, created_at\s+FROM tags WHERE id = \$1`).
 		WithArgs("tag-1").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "slug", "label", "applies_to", "is_filterable", "is_safe_default", "requires_explicit_selection", "created_at",
-		}).AddRow("tag-1", "safe", "Safe", "both", true, true, false, now))
+			"id", "slug", "label", "applies_to", "is_filterable", "is_safe_default", "requires_explicit_selection", "is_active", "created_at",
+		}).AddRow("tag-1", "safe", "Safe", "both", true, true, false, true, now))
 
 	explicit := true
 	_, err = s.UpdateTag(ctx, "tag-1", UpdateTagParams{RequiresExplicitSelection: &explicit})
