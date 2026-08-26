@@ -21,6 +21,7 @@ type Store struct {
 var (
 	ErrMatchNotJoinable = errors.New("match is not waiting for players")
 	ErrMatchFull        = errors.New("match is full")
+	ErrInvalidVote      = errors.New("vote target must be another player's submission in the same round")
 )
 
 func New(db *sql.DB) *Store {
@@ -884,7 +885,7 @@ func (s *Store) ListSubmissionsForRound(ctx context.Context, roundID string) ([]
 		FROM round_submissions rs
 		JOIN players p ON p.id = rs.player_id
 		JOIN memes m ON m.id = rs.meme_id
-		WHERE rs.round_id = $1 ORDER BY rs.submitted_at
+		WHERE rs.round_id = $1 ORDER BY rs.id
 	`, roundID)
 	if err != nil {
 		return nil, err
@@ -913,10 +914,25 @@ func (s *Store) CountSubmissionsForRound(ctx context.Context, roundID string) (i
 }
 
 func (s *Store) AddVote(ctx context.Context, roundID, voterPlayerID, submissionID string) error {
-	_, err := s.DB.ExecContext(ctx, `
-		INSERT INTO round_votes (round_id, voter_player_id, submission_id) VALUES ($1, $2, $3)
+	result, err := s.DB.ExecContext(ctx, `
+		INSERT INTO round_votes (round_id, voter_player_id, submission_id)
+		SELECT $1, $2, rs.id
+		FROM round_submissions rs
+		WHERE rs.id = $3
+		  AND rs.round_id = $1
+		  AND rs.player_id <> $2
 	`, roundID, voterPlayerID, submissionID)
-	return err
+	if err != nil {
+		return err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if inserted != 1 {
+		return ErrInvalidVote
+	}
+	return nil
 }
 
 func (s *Store) CountVotesForRound(ctx context.Context, roundID string) (int, error) {
@@ -925,6 +941,16 @@ func (s *Store) CountVotesForRound(ctx context.Context, roundID string) (int, er
 		return 0, err
 	}
 	return n, nil
+}
+
+func (s *Store) HasPlayerVoted(ctx context.Context, roundID, playerID string) (bool, error) {
+	var voted bool
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM round_votes WHERE round_id = $1 AND voter_player_id = $2
+		)
+	`, roundID, playerID).Scan(&voted)
+	return voted, err
 }
 
 // VoteCountsBySubmission returns map[submissionID]vote_count for a round.

@@ -243,7 +243,7 @@ export const TableViewPage: React.FC = () => {
                           src={resolveUrl(sub.meme.imageUrl)}
                           alt=""
                         />
-                        <div className="meme-choice-title">{sub.playerName}</div>
+                        {sub.playerName && <div className="meme-choice-title">{sub.playerName}</div>}
                       </div>
                     ))}
                   </div>

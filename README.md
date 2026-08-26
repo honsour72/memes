@@ -79,7 +79,7 @@ minimum setup to verify a build end-to-end before pushing.
 3. **Join** — On phone, enter "Phone" and join. Both names should appear in the lobby on both devices within 1 second (WebSocket).
 4. **Optional table view** — On the third device (or another tab), open `http://<IP>:5173/match/<code>/table`. While the match is in the lobby, the table view shows a QR for joining. The QR disappears after start because the player roster is then locked. The table view itself should not appear in the player list.
 5. **Start** — Click "Start game" on the laptop. Both phones see a hand of 6 cards; one is the leader (no card to play, just waits).
-6. **Round 1** — Non-leader picks a meme → submit. The submission count goes up. Leader sees all submissions and picks a winner. Score updates everywhere.
+6. **Round 1** — Non-leader picks a meme → submit. The submission count goes up. Leader sees anonymous submissions and picks a winner; authors are revealed only after the round. In voting mode, a player cannot vote for their own meme. Score updates everywhere.
 7. **Round 2** — Verify the leader rotated. Repeat.
 8. **Round 3** — Final round. After leader pick, match auto-completes and all clients land on the results page with final scores.
 

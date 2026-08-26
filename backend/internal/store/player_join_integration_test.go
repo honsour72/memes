@@ -3,63 +3,15 @@ package store
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-
-	"memes-backend/internal/migrate"
-	"memes-backend/migrations"
 )
 
 func TestCreatePlayerConcurrentCapacity(t *testing.T) {
-	baseDSN := os.Getenv("TEST_DATABASE_URL")
-	if baseDSN == "" {
-		t.Skip("set TEST_DATABASE_URL to run the concurrent player join test")
-	}
-
-	adminDB, err := sql.Open("pgx", baseDSN)
-	if err != nil {
-		t.Fatalf("open admin database: %v", err)
-	}
-	defer adminDB.Close()
-
-	const schema = "player_join_schema_test"
-	if _, err := adminDB.Exec(`DROP SCHEMA IF EXISTS ` + schema + ` CASCADE`); err != nil {
-		t.Fatalf("drop stale test schema: %v", err)
-	}
-	if _, err := adminDB.Exec(`CREATE SCHEMA ` + schema); err != nil {
-		t.Fatalf("create test schema: %v", err)
-	}
-	t.Cleanup(func() {
-		_, _ = adminDB.Exec(`DROP SCHEMA IF EXISTS ` + schema + ` CASCADE`)
-	})
-
-	schemaDSN, err := url.Parse(baseDSN)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_URL: %v", err)
-	}
-	query := schemaDSN.Query()
-	query.Set("search_path", schema+",public")
-	schemaDSN.RawQuery = query.Encode()
-
-	db, err := sql.Open("pgx", schemaDSN.String())
-	if err != nil {
-		t.Fatalf("open schema database: %v", err)
-	}
-	db.SetMaxOpenConns(12)
-	db.SetMaxIdleConns(12)
-	t.Cleanup(func() { _ = db.Close() })
-
-	if err := migrate.Apply(context.Background(), db, migrations.FS, nil); err != nil {
-		t.Fatalf("apply baseline migration: %v", err)
-	}
+	db := openStoreIntegrationDB(t, "player_join_schema_test")
 
 	hostHash := sha256.Sum256([]byte("host-token"))
 	match, _, err := New(db).CreateMatchWithHost(context.Background(), CreateMatchParams{

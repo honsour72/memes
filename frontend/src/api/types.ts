@@ -32,12 +32,16 @@ export interface MatchStateMeme {
 
 export interface MatchStateSubmission {
   id: string;
-  playerId: string;
-  playerName: string;
+  /** Hidden until the round has completed. */
+  playerId?: string;
+  /** Hidden until the round has completed. */
+  playerName?: string;
   meme: MatchStateMeme;
 }
 
 export interface RoundHistorySubmission extends MatchStateSubmission {
+  playerId: string;
+  playerName: string;
   isWinner: boolean;
 }
 

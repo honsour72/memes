@@ -424,6 +424,43 @@ func TestHostAuthorization_LeaveWaitingLobbyTransfersHostWithoutCompletingMatch(
 	}
 }
 
+func TestVoteReturnsInvalidTargetCodeForOwnSubmission(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	raw, hash := mustPlayerSession(t)
+	expectMatchByCode(mock, "ROOM", "match-1", "host-1", "in_progress")
+	expectPlayerByToken(mock, hash, "player-1", "match-1", true)
+	expectCurrentRound(mock, "match-1", "leader-2", "waiting_for_decision")
+	mock.ExpectExec(`INSERT INTO round_votes`).
+		WithArgs("round-1", "player-1", "submission-1").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	app := NewAppWithGame(db)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/ROOM/rounds/current/vote", bytes.NewBufferString(`{"submissionId":"submission-1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+raw)
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid vote target: got %d body %q, want 400", w.Code, w.Body.String())
+	}
+	var resp errorResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode invalid vote response: %v", err)
+	}
+	if resp.Code != "invalid_vote_target" {
+		t.Fatalf("invalid vote target code: got %q, want invalid_vote_target", resp.Code)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
 func mustPlayerSession(t *testing.T) (string, []byte) {
 	t.Helper()
 	raw, hash, err := playersession.New()

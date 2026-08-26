@@ -60,8 +60,8 @@ type MatchStateRound struct {
 
 type MatchStateSubmission struct {
 	ID         string         `json:"id"`
-	PlayerID   string         `json:"playerId"`
-	PlayerName string         `json:"playerName"`
+	PlayerID   string         `json:"playerId,omitempty"`
+	PlayerName string         `json:"playerName,omitempty"`
 	Meme       MatchStateMeme `json:"meme"`
 }
 
@@ -149,6 +149,16 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 			}
 		}
 
+		hasVoted := false
+		if playerID != "" && currentRound.Status == "waiting_for_decision" &&
+			(m.WinnerMode == "vote_only" || m.WinnerMode == "leader_and_vote") {
+			var err error
+			hasVoted, err = s.HasPlayerVoted(ctx, currentRound.ID, playerID)
+			if err != nil {
+				hasVoted = true
+			}
+		}
+
 		r := MatchStateRound{
 			ID:                 currentRound.ID,
 			RoundIndex:         currentRound.RoundIndex,
@@ -189,10 +199,8 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 					title = &sub.Meme.Title.String
 				}
 				r.Submissions = append(r.Submissions, MatchStateSubmission{
-					ID:         sub.ID,
-					PlayerID:   sub.PlayerID,
-					PlayerName: sub.PlayerName,
-					Meme:       MatchStateMeme{ID: sub.Meme.ID, ImageURL: sub.Meme.ImageURL, Title: title},
+					ID:   sub.ID,
+					Meme: MatchStateMeme{ID: sub.Meme.ID, ImageURL: sub.Meme.ImageURL, Title: title},
 				})
 			}
 		}
@@ -200,7 +208,7 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 		if playerID != "" {
 			r.CanLeaderPick = currentRound.LeaderPlayerID == playerID && currentRound.Status == "waiting_for_decision"
 			r.CanVote = currentRound.LeaderPlayerID != playerID && currentRound.Status == "waiting_for_decision" &&
-				(m.WinnerMode == "vote_only" || m.WinnerMode == "leader_and_vote")
+				(m.WinnerMode == "vote_only" || m.WinnerMode == "leader_and_vote") && !hasVoted
 		}
 		state.CurrentRound = &r
 

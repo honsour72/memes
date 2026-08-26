@@ -286,6 +286,10 @@ func (a *AppWithGame) handleVote(w http.ResponseWriter, r *http.Request, code st
 		return
 	}
 	if err := a.Store.AddVote(ctx, round.ID, playerID, req.SubmissionID); err != nil {
+		if errors.Is(err, store.ErrInvalidVote) {
+			writeErrorWithCode(w, http.StatusBadRequest, "Нельзя голосовать за свой мем", "invalid_vote_target")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "vote failed (already voted?)")
 		return
 	}

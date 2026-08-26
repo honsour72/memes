@@ -505,7 +505,7 @@ export const PlayPage: React.FC = () => {
             </p>
           )}
 
-          {status === "waiting_for_decision" && !isLeader && !canVote && round?.hasSubmitted && (
+          {status === "waiting_for_decision" && winnerMode === "vote_only" && !isLeader && !canVote && round?.hasSubmitted && (
             <p className="play-status-panel">
               Голос уже учтён. Ждём остальных.
             </p>
