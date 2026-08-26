@@ -468,7 +468,7 @@ git commit -m "feat: authorize match actions with player tokens"
 - Создаёт: `closePolicyViolation(conn *websocket.Conn)` с generic close reason без token
 - URL: `/api/v1/ws/match/:code` без identity query
 
-- [ ] **Шаг 1: написать failing-тест parser/resolve**
+- [x] **Шаг 1: написать failing-тест parser/resolve**
 
 ```go
 tableReq := wsSubscribeRequest{Type: "subscribe", Mode: "table"}
@@ -482,7 +482,7 @@ if authErr != nil || playerID != "player-1" { t.Fatalf("player: %q %v", playerID
 
 Добавить malformed mode, отсутствующий token и cross-match token.
 
-- [ ] **Шаг 2: написать failing WebSocket integration-тесты**
+- [x] **Шаг 2: написать failing WebSocket integration-тесты**
 
 Через `httptest.NewServer` и `websocket.DefaultDialer` проверить:
 
@@ -495,13 +495,13 @@ if authErr != nil || playerID != "player-1" { t.Fatalf("player: %q %v", playerID
 - query `?playerId=victim` не персонализирует соединение.
 - второй subscribe-фрейм после успешной подписки закрывает соединение с `ClosePolicyViolation`.
 
-- [ ] **Шаг 3: подтвердить RED**
+- [x] **Шаг 3: подтвердить RED**
 
 Выполнить: `cd backend && go test ./internal/httpapi -run 'TestWS(Resolve|Subscribe|Rejects)' -v`
 
 Ожидается: `FAIL`, потому что текущий handler подписывает клиента до проверки и читает `playerId` из URL.
 
-- [ ] **Шаг 4: реализовать handshake до Hub.Subscribe**
+- [x] **Шаг 4: реализовать handshake до Hub.Subscribe**
 
 ```go
 conn.SetReadLimit(4 << 10)
@@ -535,7 +535,7 @@ func closePolicyViolation(conn *websocket.Conn) {
 
 Только после этого сбросить read deadline на `wsReadTimeout`, установить pong-handler и вызвать `Hub.Subscribe(code, playerID)`. Read loop декодирует последующие text frames и закрывает соединение с `ClosePolicyViolation`, если получает повторный `type=subscribe`.
 
-- [ ] **Шаг 5: проверить GREEN, race и утечки hub**
+- [x] **Шаг 5: проверить GREEN, race и утечки hub**
 
 Выполнить:
 
@@ -547,7 +547,7 @@ go test -race ./internal/httpapi -run 'TestWS'
 
 Ожидается: все WS-тесты проходят, race detector не сообщает гонок.
 
-- [ ] **Шаг 6: зафиксировать задачу**
+- [x] **Шаг 6: зафиксировать задачу**
 
 ```bash
 git add backend/internal/httpapi/ws.go backend/internal/httpapi/ws_test.go
