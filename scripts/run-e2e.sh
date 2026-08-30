@@ -5,6 +5,10 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 repo_dir="$(cd "$script_dir/.." && pwd)"
 compose_project="memes_e2e"
 
+if ! docker info >/dev/null 2>&1; then
+  exec "$script_dir/run-e2e-local.sh" "$@"
+fi
+
 compose() {
   docker compose -p "$compose_project" \
     -f "$repo_dir/docker-compose.yml" \
