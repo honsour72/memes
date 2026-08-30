@@ -17,12 +17,14 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
   const [invalidatedCode, setInvalidatedCode] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
   const requestController = useRef<AbortController | null>(null);
+  const effectiveSessionRef = useRef<StoredPlayerSession | null>(null);
 
   const session = useMemo<StoredPlayerSession | null>(() => {
     if (!normalizedCode || invalidatedCode === normalizedCode) return null;
     return getStoredPlayerSession(normalizedCode);
   }, [normalizedCode, invalidatedCode]);
   const effectiveSession = options?.tableView ? null : session;
+  effectiveSessionRef.current = effectiveSession;
 
   useEffect(() => {
     setUnauthorized(false);
@@ -31,46 +33,63 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
     setError(null);
   }, [normalizedCode]);
 
-  const refresh = useCallback(() => {
-    if (!normalizedCode || invalidatedCode === normalizedCode) {
+  const refresh = useCallback(async (): Promise<MatchState | null> => {
+    if (!normalizedCode) {
       requestController.current?.abort();
       requestController.current = null;
       setLoading(false);
-      return;
+      return null;
     }
 
     requestController.current?.abort();
     const controller = new AbortController();
     requestController.current = controller;
+    const requestSession = effectiveSessionRef.current;
     setLoading(true);
     setError(null);
 
-    api
-      .getMatchState(normalizedCode, effectiveSession?.token, controller.signal)
-      .then((nextState) => {
-        if (!controller.signal.aborted) {
-          setState(nextState);
-          setUnauthorized(false);
+    try {
+      const nextState = await api.getMatchState(normalizedCode, requestSession?.token, controller.signal);
+      if (controller.signal.aborted || requestController.current !== controller) return null;
+      setState(nextState);
+      if (requestSession) {
+        setUnauthorized(false);
+      }
+      return nextState;
+    } catch (requestError: unknown) {
+      if (controller.signal.aborted || requestController.current !== controller) return null;
+      if (
+        !options?.tableView
+        && requestSession
+        && requestError instanceof api.ApiError
+        && (requestError.status === 401 || requestError.status === 403)
+      ) {
+        clearStoredPlayerSession(normalizedCode);
+        setInvalidatedCode(normalizedCode);
+        setUnauthorized(true);
+
+        try {
+          const publicState = await api.getMatchState(normalizedCode, undefined, controller.signal);
+          if (controller.signal.aborted || requestController.current !== controller) return null;
+          setState(publicState);
+          setError(null);
+          return publicState;
+        } catch (publicError: unknown) {
+          if (!controller.signal.aborted && requestController.current === controller) {
+            setError(publicError instanceof Error ? publicError.message : "Не удалось открыть общий стол");
+          }
+          return null;
         }
-      })
-      .catch((requestError: unknown) => {
-        if (controller.signal.aborted) return;
-		if (requestError instanceof api.ApiError && (requestError.status === 401 || requestError.status === 403)) {
-          clearStoredPlayerSession(normalizedCode);
-          setInvalidatedCode(normalizedCode);
-          setUnauthorized(true);
-          setState(null);
-          setError(requestError.message);
-          return;
-        }
-        setError(requestError instanceof Error ? requestError.message : "Failed to load match state");
-      })
-      .finally(() => {
-        if (requestController.current === controller && !controller.signal.aborted) {
-          setLoading(false);
-        }
-      });
-  }, [effectiveSession?.token, invalidatedCode, normalizedCode]);
+      }
+
+      setError(requestError instanceof Error ? requestError.message : "Не удалось загрузить игру");
+      return null;
+    } finally {
+      if (requestController.current === controller && !controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  }, [normalizedCode, options?.tableView]);
 
   useEffect(() => {
     refresh();
@@ -81,7 +100,7 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
   }, [refresh]);
 
   useEffect(() => {
-    if (!normalizedCode || !options?.useWs || invalidatedCode === normalizedCode) return;
+    if (!normalizedCode || !options?.useWs) return;
     let active = true;
     const subscription: api.MatchSubscription = effectiveSession
       ? { mode: "player", token: effectiveSession.token }
@@ -103,7 +122,7 @@ export function useMatchState(code: string | undefined, options?: { useWs?: bool
       active = false;
       unsubscribe();
     };
-  }, [effectiveSession?.token, invalidatedCode, normalizedCode, options?.useWs]);
+  }, [effectiveSession?.token, normalizedCode, options?.useWs]);
 
   return {
     state,

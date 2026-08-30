@@ -117,7 +117,7 @@ export async function getMatchState(code: string, token?: string, signal?: Abort
   return requestJSON<MatchState>(`/api/v1/matches/${code}`, {
     ...(token ? { headers: playerHeaders(token) } : {}),
     ...(signal ? { signal } : {}),
-  }, "Failed to load match state");
+  }, "Не удалось загрузить игру");
 }
 
 export async function joinMatch(code: string, displayName: string): Promise<JoinMatchResponse> {

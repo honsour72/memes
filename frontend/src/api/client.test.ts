@@ -194,6 +194,30 @@ describe("api client", () => {
     }));
   });
 
+  it("keeps the response status when a stored player token is rejected", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: () => Promise.resolve({ error: "invalid player token" }),
+    });
+
+    await expect(api.getMatchState("ABC", "expired-token")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 401,
+      message: "invalid player token",
+    });
+  });
+
+  it("uses a Russian fallback when match state error has no JSON body", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: () => Promise.reject(new Error("not json")),
+    });
+
+    await expect(api.getMatchState("ABC")).rejects.toThrow("Не удалось загрузить игру");
+  });
+
   it("sends authenticated subscribe frame on every websocket connection", () => {
     vi.useFakeTimers();
     vi.stubGlobal("WebSocket", MockWebSocket);

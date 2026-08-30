@@ -57,6 +57,49 @@
   color: #f97373;
 }
 
+.notice-panel {
+  width: min(100%, 640px);
+  margin: auto;
+  padding: clamp(1.5rem, 4vw, 3rem);
+  border: 1px solid var(--border-subtle);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.notice-panel h1 {
+  margin: 0.35rem 0 0;
+  font-size: clamp(2rem, 7vw, 4.5rem);
+  line-height: 0.95;
+}
+
+.notice-panel > p:not(.play-kicker) {
+  max-width: 48ch;
+  margin: 1rem 0 1.5rem;
+  color: var(--fg-muted);
+}
+
+.connection-indicator {
+  position: fixed;
+  top: 0.75rem;
+  left: 50%;
+  z-index: 200;
+  min-height: var(--control-height);
+  padding: 0.55rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: var(--shadow-card);
+  font-size: 0.85rem;
+  font-weight: 650;
+  transform: translateX(-50%);
+}
+
+.connection-indicator-closed {
+  background: var(--danger, #b42318);
+  color: #fff;
+}
+
 .play-menu-button {
   display: none;
 }
