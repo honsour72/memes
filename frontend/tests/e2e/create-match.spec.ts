@@ -21,7 +21,7 @@ test("creates an authenticated host session through the deployed frontend", asyn
   await expect(page).toHaveURL(/\/match\/[A-Z2-7]+\/lobby$/);
   await expect(page.getByRole("heading", { name: "Лобби" })).toBeVisible();
   await expect(page.getByText("Host", { exact: true })).toBeVisible();
-  await expect(page.getByText("Приглашение", { exact: true })).toBeVisible();
+  await expect(page.getByText("Код комнаты", { exact: true })).toBeVisible();
 
   expect(apiRequests).toEqual(
     expect.arrayContaining([

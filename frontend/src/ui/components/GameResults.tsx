@@ -68,10 +68,16 @@ export const GameResults = ({ players, rounds, historyError }: GameResultsProps)
         )}
 
         <div className="round-history-list">
-          {rounds.map((round) => (
-            <article key={`${round.roundIndex}-${round.situationId}`} className="round-history-card">
+          {rounds.map((round) => {
+            const headingId = `round-history-${round.roundIndex}`;
+            return (
+            <article
+              key={`${round.roundIndex}-${round.situationId}`}
+              className="round-history-card"
+              aria-labelledby={headingId}
+            >
               <header>
-                <h3>
+                <h3 id={headingId}>
                   Раунд {round.roundIndex}{round.isSkipped ? " — пропущен" : ""}
                 </h3>
                 <p>{round.situationText}</p>
@@ -103,7 +109,8 @@ export const GameResults = ({ players, rounds, historyError }: GameResultsProps)
                 </div>
               )}
             </article>
-          ))}
+            );
+          })}
         </div>
       </section>
     </section>
