@@ -121,11 +121,14 @@ replace the multiplayer acceptance pass.
 
 ## 5. Content before the first game
 
-The baseline migration creates structure only, so production needs an approved
-tag taxonomy, meme collection and situation collection. Import real content
-through `/admin`; do not add placeholder rows merely to make the first game
-start. New content is created as an inactive draft and cannot enter a game
-until an administrator assigns tags, reviews it and activates it.
+The baseline migration creates the approved explicit tag taxonomy, but
+production still needs a reviewed meme collection and situation collection.
+Import real content through `/admin`; do not add placeholder rows merely to make
+the first game start. Content created manually in the admin UI remains an
+inactive draft. The trusted importer is for an already reviewed collection: it
+validates every record through the same Admin API and then activates each newly
+created record. If activation fails, the record stays inactive and the import
+exits with an error.
 
 The repository includes a safe API importer. Run its dry mode first on the
 machine holding the source files; sources are never modified:

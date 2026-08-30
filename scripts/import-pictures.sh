@@ -9,9 +9,10 @@ Usage:
     [--situations-file FILE] [--situation-tags-file TSV]
     [--situations-jsonl FILE]
 
-Imports content through the Admin API as inactive drafts. Source files are not
-modified. Images are copied to a temporary directory with extensions matching
-their real MIME type; AVIF files are converted to JPEG with sips or ImageMagick.
+Imports reviewed content through the Admin API and activates each newly created
+record. Source files are not modified. Images are copied to a temporary directory
+with extensions matching their real MIME type; AVIF files are converted to JPEG
+with sips or ImageMagick.
 Situation tag manifests contain a physical source line number and comma-separated
 tag slugs. Prefix a slug with ! when it must be configured as explicit-only.
 Meme tag manifests use the source filename instead of a line number.
@@ -410,12 +411,32 @@ resolve_meme_tag_ids() {
 
 load_meme_admin_tags
 
+activate_imported_record() {
+  local resource="$1"
+  local record_id="$2"
+  local response_file="$3"
+  local status
+  if ! status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
+    --request PATCH "$admin_api_base/api/v1/admin/$resource/$record_id" \
+    --header "Authorization: Bearer $admin_token" \
+    --header "Content-Type: application/json" \
+    --data '{"isActive":true}')"; then
+    echo "Activation request failed for $resource/$record_id" >&2
+    return 1
+  fi
+  if [[ "$status" != "200" ]]; then
+    echo "Activation failed with HTTP $status for $resource/$record_id" >&2
+    jq -r '.error // empty' "$response_file" >&2 || true
+    return 1
+  fi
+}
+
 upload_meme() {
   local image_path="$1"
   local title="$2"
   local tag_ids="$3"
   local response_file="$work_dir/meme-response.json"
-  local status tag_ids_csv
+  local status tag_ids_csv meme_id
   tag_ids_csv="$(jq -r 'join(",")' <<< "$tag_ids")"
   if ! status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
     --request POST "$admin_api_base/api/v1/admin/memes" \
@@ -429,8 +450,13 @@ upload_meme() {
   fi
   case "$status" in
     201)
+      meme_id="$(jq -r '.meme.id // empty' "$response_file")"
+      if [[ -z "$meme_id" ]] || ! activate_imported_record "memes" "$meme_id" "$response_file"; then
+        echo "Meme was created as an inactive draft but could not be activated: $(basename "$image_path")" >&2
+        return 1
+      fi
       uploaded=$((uploaded + 1))
-      echo "Draft meme uploaded: $(basename "$image_path")"
+      echo "Active meme uploaded: $(basename "$image_path")"
       ;;
     409)
       skipped=$((skipped + 1))
@@ -623,12 +649,22 @@ import_situations() {
       continue
     fi
     if [[ "$status" == "201" ]]; then
-      uploaded=$((uploaded + 1))
       returned_situation="$(jq -c '.situation' "$response_file")"
+      situation_id="$(jq -r '.id // empty' <<< "$returned_situation")"
+      if [[ -z "$situation_id" ]] || ! activate_imported_record "situations" "$situation_id" "$response_file"; then
+        echo "Situation was created as an inactive draft but could not be activated: $text" >&2
+        jq -c --argjson created "$returned_situation" '. + [$created]' "$existing_situations" \
+          > "$existing_situations.tmp"
+        mv "$existing_situations.tmp" "$existing_situations"
+        failed=$((failed + 1))
+        continue
+      fi
+      returned_situation="$(jq -c '.situation' "$response_file")"
+      uploaded=$((uploaded + 1))
       jq -c --argjson created "$returned_situation" '. + [$created]' "$existing_situations" \
         > "$existing_situations.tmp"
       mv "$existing_situations.tmp" "$existing_situations"
-      echo "Draft situation uploaded: $text"
+      echo "Active situation uploaded: $text"
     else
       echo "Situation upload failed with HTTP $status: $text" >&2
       jq -r '.error // empty' "$response_file" >&2 || true

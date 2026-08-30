@@ -437,6 +437,8 @@ type ingestedImage struct {
 	SHA256 string
 }
 
+var errDuplicateImage = errors.New("duplicate image")
+
 type updateMemeJSON struct {
 	Title    *string  `json:"title,omitempty"`
 	Language *string  `json:"language,omitempty"`
@@ -461,6 +463,10 @@ func (a *Admin) createMeme(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(ct, "multipart/form-data"):
 		img, err := a.imageFromRequest(ctx, r, "")
 		if err != nil {
+			if isDuplicateImageError(err) {
+				writeError(w, http.StatusConflict, "Такой файл уже загружен")
+				return
+			}
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -593,6 +599,10 @@ func (a *Admin) replaceMemeImage(w http.ResponseWriter, r *http.Request, id stri
 
 	img, err := a.imageFromRequest(ctx, r, id)
 	if err != nil {
+		if isDuplicateImageError(err) {
+			writeError(w, http.StatusConflict, "Такой файл уже загружен")
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -689,7 +699,7 @@ func (a *Admin) ingestImage(ctx context.Context, src io.Reader, hintSize int64, 
 		return ingestedImage{}, fmt.Errorf("duplicate check: %w", err)
 	}
 	if exists {
-		return ingestedImage{}, errors.New("Такой файл уже загружен")
+		return ingestedImage{}, errDuplicateImage
 	}
 	url, err := a.Storage.Save(ctx, bytes.NewReader(buf), ext)
 	if err != nil {
@@ -699,7 +709,7 @@ func (a *Admin) ingestImage(ctx context.Context, src io.Reader, hintSize int64, 
 }
 
 func isDuplicateImageError(err error) bool {
-	return err != nil && (strings.Contains(err.Error(), "memes_image_sha256_key") || strings.Contains(err.Error(), "duplicate key"))
+	return err != nil && (errors.Is(err, errDuplicateImage) || strings.Contains(err.Error(), "memes_image_sha256_key") || strings.Contains(err.Error(), "duplicate key"))
 }
 
 func writeInvalidTagAssignment(w http.ResponseWriter, err error) bool {

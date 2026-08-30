@@ -77,6 +77,14 @@ if ! jq -e '.text == "First line\nSecond line" and .tagIds == ["tag-team"]' >/de
   echo "$post_data" >&2
   exit 1
 fi
+if ! jq -e '
+  select(.method == "PATCH" and (.url | endswith("/api/v1/admin/situations/new-situation")))
+  | (.data | fromjson | .isActive == true)
+' "$request_log" >/dev/null; then
+  echo "Expected a newly imported situation to be activated" >&2
+  cat "$request_log" >&2
+  exit 1
+fi
 
 meme_dir="$work_dir/memes"
 meme_manifest="$work_dir/meme-tags.tsv"
@@ -102,6 +110,14 @@ if ! jq -e '
   | .formTagIds == "tag-team" and (.formFile | endswith("/tagged.gif"))
 ' "$request_log" >/dev/null; then
   echo "Expected resolved tag ID and normalized file in meme upload" >&2
+  cat "$request_log" >&2
+  exit 1
+fi
+if ! jq -e '
+  select(.method == "PATCH" and (.url | endswith("/api/v1/admin/memes/new-meme")))
+  | (.data | fromjson | .isActive == true)
+' "$request_log" >/dev/null; then
+  echo "Expected a newly imported meme to be activated" >&2
   cat "$request_log" >&2
   exit 1
 fi

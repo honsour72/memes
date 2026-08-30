@@ -83,6 +83,14 @@ case "$method:$url" in
       > "$output_file"
     status=201
     ;;
+  "PATCH:"*"/api/v1/admin/situations/new-situation")
+    printf '%s\n' '{"situation":{"id":"new-situation","text":"First line\nSecond line","language":"ru","tagIds":["tag-team"],"tagSlugs":["team"],"isActive":true}}' > "$output_file"
+    status=200
+    ;;
+  "PATCH:"*"/api/v1/admin/memes/new-meme")
+    printf '%s\n' '{"meme":{"id":"new-meme","title":"tagged","imageUrl":"/static/new.gif","language":"ru","tagIds":["tag-team"],"tagSlugs":["team"],"isActive":true}}' > "$output_file"
+    status=200
+    ;;
   *)
     printf '%s\n' '{"error":"unexpected fake curl request"}' > "$output_file"
     status=500

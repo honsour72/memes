@@ -326,6 +326,11 @@ New memes and situations are created as inactive drafts. Assign and verify
 their tags in `/admin`, then activate them; inactive content never enters a
 game pool.
 
+The trusted `scripts/import-pictures.sh` workflow is the exception for a
+pre-reviewed collection: after Admin API validation it activates every newly
+created record. It never reactivates an existing record that an administrator
+has archived.
+
 ---
 
 ## API reference
