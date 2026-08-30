@@ -133,6 +133,7 @@ machine holding the source files; sources are never modified:
 ```bash
 ./scripts/import-pictures.sh --dry-run \
   --memes-dir /path/to/pictures \
+  --meme-tags-file /path/to/meme-tags.tsv \
   --situations-file /path/to/situations.txt \
   --situation-tags-file /path/to/situation-tags.tsv
 ```
@@ -145,6 +146,7 @@ ADMIN_API_BASE=https://memes.example.com \
 ADMIN_TOKEN='<temporary-trusted-script-token>' \
 ./scripts/import-pictures.sh \
   --memes-dir /path/to/pictures \
+  --meme-tags-file /path/to/meme-tags.tsv \
   --situations-file /path/to/situations.txt \
   --situation-tags-file /path/to/situation-tags.tsv
 ```
@@ -161,6 +163,15 @@ applies to situations and requires explicit selection. On a rerun, missing tags
 are added to an existing exact-text situation without removing its other tags or
 changing its active state. Remove the temporary `ADMIN_TOKEN` from the
 deployment after import if scripts no longer need it.
+
+A meme tag manifest uses the same two-column TSV format, but its first column
+is the exact source filename rather than a situation line number. Every listed
+file must exist directly inside `--memes-dir`; duplicate filenames, unknown
+files and invalid tag slugs abort the import before uploads begin. For example:
+
+```text
+bike_fall_1.jpg<TAB>!nsfw
+```
 
 For situations containing dialogue or other embedded line breaks, use JSONL
 instead of the line-based text file and separate manifest:

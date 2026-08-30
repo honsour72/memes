@@ -5,6 +5,10 @@ output_file=""
 method="GET"
 data=""
 url=""
+form_file=""
+form_title=""
+form_language=""
+form_tag_ids=""
 while (( $# > 0 )); do
   case "$1" in
     --output)
@@ -22,6 +26,18 @@ while (( $# > 0 )); do
       data="$2"
       shift 2
       ;;
+    --form)
+      form_file="${2#file=@}"
+      shift 2
+      ;;
+    --form-string)
+      case "$2" in
+        title=*) form_title="${2#title=}" ;;
+        language=*) form_language="${2#language=}" ;;
+        tagIds=*) form_tag_ids="${2#tagIds=}" ;;
+      esac
+      shift 2
+      ;;
     http://*|https://*)
       url="$1"
       shift
@@ -32,8 +48,16 @@ while (( $# > 0 )); do
   esac
 done
 
-jq -cn --arg method "$method" --arg url "$url" --arg data "$data" \
-  '{method: $method, url: $url, data: $data}' >> "$FAKE_CURL_LOG"
+jq -cn \
+  --arg method "$method" \
+  --arg url "$url" \
+  --arg data "$data" \
+  --arg formFile "$form_file" \
+  --arg formTitle "$form_title" \
+  --arg formLanguage "$form_language" \
+  --arg formTagIds "$form_tag_ids" \
+  '{method: $method, url: $url, data: $data, formFile: $formFile, formTitle: $formTitle, formLanguage: $formLanguage, formTagIds: $formTagIds}' \
+  >> "$FAKE_CURL_LOG"
 
 case "$method:$url" in
   "GET:"*"/api/v1/admin/situations?"*)
@@ -41,12 +65,21 @@ case "$method:$url" in
     status=200
     ;;
   "GET:"*"/api/v1/admin/tags")
-    printf '%s\n' '{"tags":[{"id":"tag-team","slug":"team","label":"Team","appliesTo":"situation","isFilterable":true,"isSafeDefault":false,"requiresExplicitSelection":true,"isActive":true}]}' > "$output_file"
+    printf '%s\n' '{"tags":[{"id":"tag-team","slug":"team","label":"Team","appliesTo":"both","isFilterable":true,"isSafeDefault":false,"requiresExplicitSelection":true,"isActive":true}]}' > "$output_file"
     status=200
     ;;
   "POST:"*"/api/v1/admin/situations")
     jq -cn --argjson input "$data" \
       '{situation: {id: "new-situation", text: $input.text, language: $input.language, tagIds: $input.tagIds, tagSlugs: ["team"], isActive: false}}' \
+      > "$output_file"
+    status=201
+    ;;
+  "POST:"*"/api/v1/admin/memes")
+    jq -cn \
+      --arg title "$form_title" \
+      --arg language "$form_language" \
+      --arg tag_id "$form_tag_ids" \
+      '{meme: {id: "new-meme", title: $title, imageUrl: "/static/new.gif", language: $language, tagIds: [$tag_id], tagSlugs: ["team"], isActive: false}}' \
       > "$output_file"
     status=201
     ;;

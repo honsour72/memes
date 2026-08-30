@@ -5,6 +5,7 @@ usage() {
   cat <<'EOF'
 Usage:
   scripts/import-pictures.sh [--dry-run] [--memes-dir DIR]
+    [--meme-tags-file TSV]
     [--situations-file FILE] [--situation-tags-file TSV]
     [--situations-jsonl FILE]
 
@@ -13,6 +14,7 @@ modified. Images are copied to a temporary directory with extensions matching
 their real MIME type; AVIF files are converted to JPEG with sips or ImageMagick.
 Situation tag manifests contain a physical source line number and comma-separated
 tag slugs. Prefix a slug with ! when it must be configured as explicit-only.
+Meme tag manifests use the source filename instead of a line number.
 JSONL sources contain one object per situation with a text string and optional
 tagSlugs array; embedded newlines in text are preserved.
 
@@ -24,6 +26,7 @@ EOF
 
 dry_run=false
 memes_dir=""
+meme_tags_file=""
 situations_file=""
 situation_tags_file=""
 situations_jsonl=""
@@ -37,6 +40,11 @@ while (( $# > 0 )); do
     --memes-dir)
       [[ $# -ge 2 ]] || { echo "--memes-dir requires a path" >&2; exit 2; }
       memes_dir="$2"
+      shift 2
+      ;;
+    --meme-tags-file)
+      [[ $# -ge 2 ]] || { echo "--meme-tags-file requires a path" >&2; exit 2; }
+      meme_tags_file="$2"
       shift 2
       ;;
     --situations-file)
@@ -78,6 +86,14 @@ if [[ -z "$memes_dir" && -z "$situations_file" && -z "$situations_jsonl" ]]; the
 fi
 if [[ -n "$memes_dir" && ! -d "$memes_dir" ]]; then
   echo "Memes directory not found: $memes_dir" >&2
+  exit 2
+fi
+if [[ -n "$meme_tags_file" && ! -f "$meme_tags_file" ]]; then
+  echo "Meme tags file not found: $meme_tags_file" >&2
+  exit 2
+fi
+if [[ -n "$meme_tags_file" && -z "$memes_dir" ]]; then
+  echo "--meme-tags-file requires --memes-dir" >&2
   exit 2
 fi
 if [[ -n "$situations_file" && ! -f "$situations_file" ]]; then
@@ -174,6 +190,55 @@ validate_situation_tags_manifest() {
   ' "$situation_tags_file"
 }
 
+validate_meme_tags_manifest() {
+  local filename tag_specs extra
+  [[ -n "$meme_tags_file" ]] || return 0
+  awk -F '\t' '
+    function trim(value) {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+      return value
+    }
+    /^[[:space:]]*($|#)/ { next }
+    {
+      filename = trim($1)
+      specs = trim($2)
+      if (NF != 2) {
+        printf "Invalid meme tag manifest row %d: expected two tab-separated fields\n", NR > "/dev/stderr"
+        invalid = 1
+        next
+      }
+      if (filename == "" || filename == "." || filename == ".." || filename ~ /\//) {
+        printf "Invalid meme filename at manifest row %d: %s\n", NR, filename > "/dev/stderr"
+        invalid = 1
+      } else if (seen[filename]++) {
+        printf "Duplicate meme filename at manifest row %d: %s\n", NR, filename > "/dev/stderr"
+        invalid = 1
+      }
+      count = split(specs, tags, ",")
+      if (specs == "" || count < 1) {
+        printf "Missing tag slug at manifest row %d\n", NR > "/dev/stderr"
+        invalid = 1
+      }
+      for (i = 1; i <= count; i++) {
+        tag = trim(tags[i])
+        if (tag !~ /^!?[a-z0-9][a-z0-9-]*$/) {
+          printf "Invalid tag slug at manifest row %d: %s\n", NR, tag > "/dev/stderr"
+          invalid = 1
+        }
+      }
+    }
+    END { exit invalid ? 1 : 0 }
+  ' "$meme_tags_file"
+  while IFS=$'\t' read -r filename tag_specs extra || [[ -n "$filename" ]]; do
+    filename="${filename%$'\r'}"
+    [[ -n "${filename//[[:space:]]/}" && "${filename#\#}" == "$filename" ]] || continue
+    if [[ ! -f "$memes_dir/$filename" ]]; then
+      echo "Tagged meme source not found: $memes_dir/$filename" >&2
+      return 1
+    fi
+  done < "$meme_tags_file"
+}
+
 tag_specs_for_line() {
   local source_line="$1"
   [[ -n "$situation_tags_file" ]] || return 0
@@ -188,7 +253,22 @@ tag_specs_for_line() {
   ' "$situation_tags_file"
 }
 
+meme_tag_specs_for_filename() {
+  local source_filename="$1"
+  [[ -n "$meme_tags_file" ]] || return 0
+  awk -F '\t' -v source_filename="$source_filename" '
+    /^[[:space:]]*($|#)/ { next }
+    $1 == source_filename {
+      value = $2
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+      print value
+      exit
+    }
+  ' "$meme_tags_file"
+}
+
 validate_situation_tags_manifest
+validate_meme_tags_manifest
 
 situation_records="$work_dir/situation-records.jsonl"
 prepare_situation_records() {
@@ -277,17 +357,73 @@ normalize_image() {
   printf '%s\n' "$destination"
 }
 
+meme_tags_response="$work_dir/meme-tags-response.json"
+load_meme_admin_tags() {
+  local status
+  [[ "$dry_run" != true && -n "$meme_tags_file" ]] || return 0
+  if ! status="$(curl --silent --show-error --output "$meme_tags_response" --write-out '%{http_code}' \
+    "$admin_api_base/api/v1/admin/tags" \
+    --header "Authorization: Bearer $admin_token")"; then
+    echo "Failed to load admin tags for memes" >&2
+    return 1
+  fi
+  if [[ "$status" != "200" ]]; then
+    echo "Loading admin tags for memes failed with HTTP $status" >&2
+    jq -r '.error // empty' "$meme_tags_response" >&2 || true
+    return 1
+  fi
+}
+
+resolve_meme_tag_ids() {
+  local tag_specs="$1"
+  local tag_ids='[]'
+  local requested_tag require_explicit existing_count existing
+  local -a requested_tags
+  [[ -n "$tag_specs" ]] || { printf '[]\n'; return 0; }
+  IFS=',' read -r -a requested_tags <<< "$tag_specs"
+  for requested_tag in "${requested_tags[@]}"; do
+    requested_tag="${requested_tag#${requested_tag%%[![:space:]]*}}"
+    requested_tag="${requested_tag%${requested_tag##*[![:space:]]}}"
+    require_explicit=false
+    if [[ "$requested_tag" == !* ]]; then
+      require_explicit=true
+      requested_tag="${requested_tag#!}"
+    fi
+    existing_count="$(jq --arg slug "$requested_tag" '[.tags[]? | select(.slug == $slug)] | length' "$meme_tags_response")"
+    if [[ "$existing_count" != "1" ]]; then
+      echo "Tag must resolve to exactly one admin tag: $requested_tag" >&2
+      return 1
+    fi
+    existing="$(jq -c --arg slug "$requested_tag" '.tags[] | select(.slug == $slug)' "$meme_tags_response")"
+    if ! jq -e '.isActive == true and (.appliesTo == "meme" or .appliesTo == "both")' >/dev/null <<< "$existing"; then
+      echo "Tag is inactive or cannot be assigned to memes: $requested_tag" >&2
+      return 1
+    fi
+    if [[ "$require_explicit" == true ]] && ! jq -e '.requiresExplicitSelection == true' >/dev/null <<< "$existing"; then
+      echo "Tag is not configured as explicit-only: $requested_tag" >&2
+      return 1
+    fi
+    tag_ids="$(jq -c --arg id "$(jq -r '.id' <<< "$existing")" '. + [$id] | unique' <<< "$tag_ids")"
+  done
+  printf '%s\n' "$tag_ids"
+}
+
+load_meme_admin_tags
+
 upload_meme() {
   local image_path="$1"
   local title="$2"
+  local tag_ids="$3"
   local response_file="$work_dir/meme-response.json"
-  local status
+  local status tag_ids_csv
+  tag_ids_csv="$(jq -r 'join(",")' <<< "$tag_ids")"
   if ! status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
     --request POST "$admin_api_base/api/v1/admin/memes" \
     --header "Authorization: Bearer $admin_token" \
     --form "file=@${image_path}" \
     --form-string "title=$title" \
-    --form-string "language=ru")"; then
+    --form-string "language=ru" \
+    --form-string "tagIds=$tag_ids_csv")"; then
     echo "Upload request failed: $image_path" >&2
     return 1
   fi
@@ -311,14 +447,24 @@ upload_meme() {
 if [[ -n "$memes_dir" ]]; then
   while IFS= read -r -d '' source; do
     if normalized="$(normalize_image "$source")"; then
+      source_filename="$(basename "$source")"
+      tag_specs="$(meme_tag_specs_for_filename "$source_filename")"
       prepared=$((prepared + 1))
       if [[ "$dry_run" == true ]]; then
-        echo "Image ready: $(basename "$source") -> $(basename "$normalized")"
+        if [[ -n "$tag_specs" ]]; then
+          echo "Image ready [tags: $tag_specs]: $source_filename -> $(basename "$normalized")"
+        else
+          echo "Image ready: $source_filename -> $(basename "$normalized")"
+        fi
       else
+        if ! tag_ids="$(resolve_meme_tag_ids "$tag_specs")"; then
+          failed=$((failed + 1))
+          continue
+        fi
         title="$(basename "$normalized")"
         title="${title%.*}"
         title="${title//_/ }"
-        if ! upload_meme "$normalized" "$title"; then
+        if ! upload_meme "$normalized" "$title" "$tag_ids"; then
           failed=$((failed + 1))
         fi
       fi

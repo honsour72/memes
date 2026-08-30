@@ -78,4 +78,32 @@ if ! jq -e '.text == "First line\nSecond line" and .tagIds == ["tag-team"]' >/de
   exit 1
 fi
 
+meme_dir="$work_dir/memes"
+meme_manifest="$work_dir/meme-tags.tsv"
+mkdir -p "$meme_dir"
+printf 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==' | openssl base64 -d -A > "$meme_dir/tagged.gif"
+printf '%s\n' $'tagged.gif\t!team' > "$meme_manifest"
+: > "$request_log"
+if ! meme_output="$(
+  PATH="$script_dir/testdata/import-pictures:$PATH" \
+  FAKE_CURL_LOG="$request_log" \
+  ADMIN_API_BASE="http://admin.test" \
+  ADMIN_TOKEN="test-token" \
+  "$script_dir/import-pictures.sh" --memes-dir "$meme_dir" --meme-tags-file "$meme_manifest" 2>&1
+)"; then
+  echo "Expected tagged meme import to succeed" >&2
+  echo "$meme_output" >&2
+  exit 1
+fi
+assert_contains "$meme_output" "Prepared: 1; uploaded: 1; updated: 0; skipped: 0; failed: 0"
+jq -e 'select(.method == "GET" and (.url | endswith("/api/v1/admin/tags")))' "$request_log" >/dev/null
+if ! jq -e '
+  select(.method == "POST" and (.url | endswith("/api/v1/admin/memes")))
+  | .formTagIds == "tag-team" and (.formFile | endswith("/tagged.gif"))
+' "$request_log" >/dev/null; then
+  echo "Expected resolved tag ID and normalized file in meme upload" >&2
+  cat "$request_log" >&2
+  exit 1
+fi
+
 echo "import-pictures tests passed"
