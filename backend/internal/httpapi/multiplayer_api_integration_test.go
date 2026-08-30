@@ -47,6 +47,7 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 			matchURL := server.URL + apiV1Prefix + "/matches/" + code
 			doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, matchURL+"/start", host.Token, nil, http.StatusOK, nil)
 
+			submittedMemeIDs := make(map[string]string, len(participants))
 			for i := range participants {
 				state := fetchMultiplayerState(t, server.Client(), matchURL, participants[i].Token)
 				if state.CurrentRound == nil {
@@ -55,9 +56,39 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 				if len(state.MyHand) != 3 {
 					t.Fatalf("player %q hand size = %d, want 3", participants[i].Name, len(state.MyHand))
 				}
+				playedMemeID := state.MyHand[0].ID
 				doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, matchURL+"/rounds/current/submit", participants[i].Token, map[string]string{
-					"memeId": state.MyHand[0].ID,
+					"memeId": playedMemeID,
 				}, http.StatusOK, nil)
+				submittedMemeIDs[participants[i].ID] = playedMemeID
+
+				publicState := fetchMultiplayerState(t, server.Client(), matchURL, "")
+				if publicState.CurrentRound == nil {
+					t.Fatal("public current round is missing after submission")
+				}
+				if len(publicState.CurrentRound.Submissions) != i+1 {
+					t.Fatalf("public submissions after %q = %d, want %d", participants[i].Name, len(publicState.CurrentRound.Submissions), i+1)
+				}
+				assertNamedSubmission(t, publicState.CurrentRound.Submissions, participants[i], playedMemeID)
+				if publicState.MyHand != nil {
+					t.Fatalf("public state exposed a private hand: %#v", publicState.MyHand)
+				}
+
+				personalState := fetchMultiplayerState(t, server.Client(), matchURL, participants[i].Token)
+				if personalState.CurrentRound == nil || !personalState.CurrentRound.HasSubmitted || personalState.CurrentRound.MySubmission == nil {
+					t.Fatalf("player %q submission state = %#v", participants[i].Name, personalState.CurrentRound)
+				}
+				if personalState.CurrentRound.MySubmission.Meme.ID != playedMemeID {
+					t.Fatalf("player %q own submission meme = %q, want %q", participants[i].Name, personalState.CurrentRound.MySubmission.Meme.ID, playedMemeID)
+				}
+				if len(personalState.MyHand) != 2 {
+					t.Fatalf("player %q remaining hand size = %d, want 2", participants[i].Name, len(personalState.MyHand))
+				}
+				for _, meme := range personalState.MyHand {
+					if meme.ID == playedMemeID {
+						t.Fatalf("player %q still has submitted meme %q in hand", participants[i].Name, playedMemeID)
+					}
+				}
 			}
 
 			hostState := fetchMultiplayerState(t, server.Client(), matchURL, host.Token)
@@ -65,12 +96,10 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 				t.Fatalf("round status after submissions = %#v, want waiting_for_decision", hostState.CurrentRound)
 			}
 			if len(hostState.CurrentRound.Submissions) != len(participants) {
-				t.Fatalf("anonymous submissions = %d, want %d", len(hostState.CurrentRound.Submissions), len(participants))
+				t.Fatalf("named submissions = %d, want %d", len(hostState.CurrentRound.Submissions), len(participants))
 			}
-			for _, submission := range hostState.CurrentRound.Submissions {
-				if submission.PlayerID != "" || submission.PlayerName != "" {
-					t.Fatalf("decision state exposes submission author: %#v", submission)
-				}
+			for _, participant := range participants {
+				assertNamedSubmission(t, hostState.CurrentRound.Submissions, participant, submittedMemeIDs[participant.ID])
 			}
 
 			participantStates := make([]MatchState, len(participants))
@@ -159,6 +188,20 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 			}
 		})
 	}
+}
+
+func assertNamedSubmission(t *testing.T, submissions []MatchStateSubmission, player multiplayerTestPlayer, memeID string) {
+	t.Helper()
+	for _, submission := range submissions {
+		if submission.PlayerID != player.ID {
+			continue
+		}
+		if submission.PlayerName != player.Name || submission.Meme.ID != memeID {
+			t.Fatalf("submission for %q = %#v, want meme %q", player.Name, submission, memeID)
+		}
+		return
+	}
+	t.Fatalf("submission for %q (%s) is missing: %#v", player.Name, player.ID, submissions)
 }
 
 func openMultiplayerIntegrationDB(t *testing.T, schema string) *sql.DB {

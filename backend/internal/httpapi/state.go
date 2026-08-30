@@ -48,8 +48,8 @@ type MatchStateRound struct {
 	LeaderPlayerID     string                 `json:"leaderPlayerId"`
 	SituationText      string                 `json:"situationText"`
 	Status             string                 `json:"status"`
-	Submissions        []MatchStateSubmission `json:"submissions,omitempty"` // meme details, only during waiting_for_decision
-	SubmittedPlayerIDs []string               `json:"submittedPlayerIds"`    // who has submitted (no meme data), always present
+	Submissions        []MatchStateSubmission `json:"submissions,omitempty"` // public submitted memes with author names
+	SubmittedPlayerIDs []string               `json:"submittedPlayerIds"`    // who has submitted, always present
 	SubmittedCount     int                    `json:"submittedCount"`        // number of submissions so far
 	PlayerCount        int                    `json:"playerCount"`           // non-leader players (expected submissions)
 	HasSubmitted       bool                   `json:"hasSubmitted"`          // current player has already submitted
@@ -169,7 +169,7 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 			PlayerCount:        nonLeaderCount,
 		}
 
-		// Always track who has submitted (for progress display) — no meme data here.
+		r.Submissions = make([]MatchStateSubmission, 0, len(submissions))
 		for _, sub := range submissions {
 			r.SubmittedPlayerIDs = append(r.SubmittedPlayerIDs, sub.PlayerID)
 			if sub.PlayerID == playerID {
@@ -179,28 +179,16 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 			if sub.Meme.Title.Valid {
 				title = &sub.Meme.Title.String
 			}
-			if sub.PlayerID == playerID {
-				r.MySubmission = &MatchStateSubmission{
-					ID:         sub.ID,
-					PlayerID:   sub.PlayerID,
-					PlayerName: sub.PlayerName,
-					Meme:       MatchStateMeme{ID: sub.Meme.ID, ImageURL: sub.Meme.ImageURL, Title: title},
-				}
+			visible := MatchStateSubmission{
+				ID:         sub.ID,
+				PlayerID:   sub.PlayerID,
+				PlayerName: sub.PlayerName,
+				Meme:       MatchStateMeme{ID: sub.Meme.ID, ImageURL: sub.Meme.ImageURL, Title: title},
 			}
-		}
-
-		// Full submission details (with meme images) only visible during decision phase.
-		if currentRound.Status == "waiting_for_decision" {
-			r.Submissions = make([]MatchStateSubmission, 0, len(submissions))
-			for _, sub := range submissions {
-				var title *string
-				if sub.Meme.Title.Valid {
-					title = &sub.Meme.Title.String
-				}
-				r.Submissions = append(r.Submissions, MatchStateSubmission{
-					ID:   sub.ID,
-					Meme: MatchStateMeme{ID: sub.Meme.ID, ImageURL: sub.Meme.ImageURL, Title: title},
-				})
+			r.Submissions = append(r.Submissions, visible)
+			if sub.PlayerID == playerID {
+				copy := visible
+				r.MySubmission = &copy
 			}
 		}
 
