@@ -965,6 +965,339 @@
   border: 1px solid var(--border-subtle);
 }
 
+.public-table-page,
+.results-page {
+  min-height: 100dvh;
+  background: var(--page-bg);
+  color: var(--ink);
+}
+
+.public-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-inline: clamp(1rem, 4vw, 4rem);
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--strong-line);
+}
+
+.public-table-toolbar > div {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.brand-link {
+  color: inherit;
+  font-size: 1.1rem;
+  font-weight: 850;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+}
+
+.public-table-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+}
+
+.public-table-main,
+.results-page-main {
+  width: min(100%, 1500px);
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 4rem);
+}
+
+.public-table-status {
+  display: grid;
+  min-height: 100dvh;
+  padding: 2rem;
+  place-content: center;
+  gap: 1rem;
+  text-align: center;
+}
+
+.table-lobby {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.8fr) minmax(540px, 1.2fr);
+  gap: clamp(2rem, 6vw, 6rem);
+  align-items: start;
+}
+
+.table-lobby-copy h1 {
+  max-width: 10ch;
+  margin: 0.35rem 0 1rem;
+  font-size: clamp(3rem, 7vw, 7rem);
+  line-height: 0.88;
+  letter-spacing: -0.07em;
+}
+
+.table-lobby-lead {
+  max-width: 48ch;
+  color: var(--fg-muted);
+  font-size: clamp(1rem, 1.7vw, 1.3rem);
+}
+
+.table-lobby-roster {
+  margin-top: clamp(2rem, 5vw, 5rem);
+  border-top: 1px solid var(--strong-line);
+}
+
+.table-lobby-roster-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.9rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.table-lobby-roster-heading h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.table-lobby-roster-heading span {
+  color: var(--fg-muted);
+  font-size: 0.82rem;
+}
+
+.table-player-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 1rem 0;
+  list-style: none;
+}
+
+.table-player-list li {
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  font-weight: 700;
+}
+
+.table-lobby .invite-block {
+  grid-template-columns: 1fr;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.table-lobby .invite-qr {
+  justify-self: start;
+}
+
+.public-table-game {
+  display: grid;
+  gap: clamp(1.5rem, 4vw, 3rem);
+}
+
+.public-table-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 0.25fr);
+  gap: clamp(1rem, 3vw, 2.5rem);
+  align-items: start;
+}
+
+.public-scoreboard {
+  position: sticky;
+  top: 1rem;
+  border-top: 1px solid var(--strong-line);
+}
+
+.public-scoreboard ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.public-scoreboard li {
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.game-results {
+  width: min(100%, 1180px);
+  margin-inline: auto;
+}
+
+.game-results-header {
+  padding-bottom: clamp(1.5rem, 4vw, 3rem);
+  border-bottom: 1px solid var(--strong-line);
+}
+
+.game-results-header h1 {
+  margin: 0.35rem 0 0;
+  font-size: clamp(3rem, 8vw, 7rem);
+  line-height: 0.88;
+  letter-spacing: -0.07em;
+}
+
+.game-results-winner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 2rem;
+  padding: clamp(1.5rem, 4vw, 3rem) 0;
+  border-bottom: 1px solid var(--strong-line);
+}
+
+.game-results-winner-label {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.game-results-winner h2 {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 4.5rem);
+  line-height: 0.95;
+}
+
+.game-results-winner > p:last-child {
+  align-self: end;
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.game-results-new-game {
+  margin-top: 0.5rem;
+}
+
+.round-history {
+  margin-top: clamp(3rem, 8vw, 7rem);
+}
+
+.round-history-heading {
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--strong-line);
+}
+
+.round-history-heading h2 {
+  margin: 0.3rem 0 0;
+  font-size: clamp(1.8rem, 4vw, 3.5rem);
+}
+
+.round-history-list {
+  display: grid;
+  gap: clamp(2rem, 5vw, 4rem);
+  margin-top: 1.5rem;
+}
+
+.round-history-card > header {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.3fr) minmax(0, 1fr);
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.round-history-card h3,
+.round-history-card header p {
+  margin: 0;
+}
+
+.round-history-card header p {
+  font-size: clamp(1.15rem, 2.5vw, 2rem);
+  line-height: 1.1;
+}
+
+.round-history-memes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0.75rem;
+}
+
+.round-history-meme {
+  display: grid;
+  grid-template-rows: minmax(200px, 1fr) auto;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+}
+
+.round-history-meme-winner {
+  border-color: var(--strong-line);
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.round-history-image {
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+  max-height: 380px;
+  object-fit: contain;
+  background: #0f100d;
+}
+
+.round-history-meme figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: var(--control-height);
+  padding: 0.7rem 0.8rem;
+  border-top: 1px solid var(--border-subtle);
+  font-weight: 700;
+}
+
+.round-history-meme figcaption strong {
+  color: var(--accent-ink);
+  background: var(--accent);
+  padding: 0.25rem 0.4rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.situation-rating-section {
+  width: min(100%, 1180px);
+  margin: 1rem auto 0;
+}
+
+.situation-rating-panel h2 {
+  margin-top: 0;
+}
+
+@media (max-width: 900px) {
+  .table-lobby,
+  .public-table-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .public-scoreboard {
+    position: static;
+  }
+}
+
+@media (max-width: 620px) {
+  .game-results-winner,
+  .round-history-card > header {
+    grid-template-columns: 1fr;
+  }
+
+  .game-results-winner > p:last-child {
+    justify-self: start;
+  }
+
+  .table-lobby .invite-block {
+    grid-template-columns: 1fr;
+  }
+
+  .table-lobby .invite-qr {
+    justify-self: stretch;
+    width: 100%;
+  }
+}
+
 .round-meme-winner {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);

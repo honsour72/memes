@@ -1,163 +1,113 @@
-import React from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
-import { useMatchState } from "../../hooks/useMatchState";
-import { PlayerBadge } from "../components/PlayerBadge";
-import { ThemeToggleButton } from "../components/UtilityButtons";
-import { ResultsPodium } from "../components/ResultsPodium";
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import * as api from "../../api/client";
 import type { RoundHistoryItem } from "../../api/types";
+import { useMatchState } from "../../hooks/useMatchState";
+import { GameResults } from "../components/GameResults";
+import { ThemeToggleButton } from "../components/UtilityButtons";
 
-function resolveUrl(url: string): string {
-  if (!url) return "";
-  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) return url;
-  if (url.startsWith("/")) {
-    try {
-      return new URL(url, api.getApiBaseUrl()).toString();
-    } catch {
-      return url;
-    }
-  }
-  return url;
-}
-
-export const ResultsPage: React.FC = () => {
+export const ResultsPage = () => {
   const { code } = useParams<{ code: string }>();
-	const navigate = useNavigate();
-	const { state, loading, error, session, playerId, unauthorized } = useMatchState(code, { useWs: false });
-  const [roundHistory, setRoundHistory] = React.useState<RoundHistoryItem[]>([]);
-  const [historyError, setHistoryError] = React.useState<string | null>(null);
-  const [ratingsOpen, setRatingsOpen] = React.useState(false);
-  const [ratings, setRatings] = React.useState<Record<string, number>>({});
-  const [ratingError, setRatingError] = React.useState<string | null>(null);
+  const { state, loading, error, session } = useMatchState(code, { useWs: false });
+  const [roundHistory, setRoundHistory] = useState<RoundHistoryItem[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [ratingsOpen, setRatingsOpen] = useState(false);
+  const [ratings, setRatings] = useState<Record<string, number>>({});
+  const [ratingError, setRatingError] = useState<string | null>(null);
 
-	React.useEffect(() => {
-	  if (code && (!session || unauthorized)) {
-		navigate(`/match/${code}`, { replace: true });
-	  }
-	}, [code, navigate, session, unauthorized]);
-
-  React.useEffect(() => {
+  useEffect(() => {
     if (!code) return;
-    api
-      .getRoundHistory(code)
+    api.getRoundHistory(code)
       .then((rounds) => {
         setRoundHistory(rounds);
         setHistoryError(null);
       })
-      .catch((e) => setHistoryError(e?.message ?? "Не удалось загрузить ситуации"));
+      .catch((caught: unknown) => {
+        const message = caught instanceof Error ? caught.message : "Не удалось загрузить историю";
+        setHistoryError(message);
+      });
   }, [code]);
 
   if (!code) return null;
   if (loading && !state) {
-    return (
-      <div className="app-shell">
-        <main className="app-main"><p className="muted">Загрузка…</p></main>
-      </div>
-    );
+    return <main className="public-table-status"><p className="muted">Загрузка…</p></main>;
   }
   if (error || !state) {
     return (
-      <div className="app-shell">
-        <main className="app-main">
-          <p className="muted" style={{ color: "#f97373" }}>{error || "Игра не найдена"}</p>
-          <Link to="/" className="btn-secondary">На главную</Link>
-        </main>
-      </div>
+      <main className="public-table-status">
+        <p className="form-error">{error || "Игра не найдена"}</p>
+        <Link to="/" className="btn-secondary">На главную</Link>
+      </main>
     );
   }
 
-  const players = [...(state.players ?? [])].sort((a, b) => b.score - a.score);
-  const rate = async (situationId: string, rating: number) => {
-	if (!session || !code) return;
-    setRatings((prev) => ({ ...prev, [situationId]: rating }));
+  const rate = async (roundIndex: number, situationId: string, rating: number) => {
+    if (!session) return;
+    const previousRating = ratings[situationId];
+    setRatings((current) => ({ ...current, [situationId]: rating }));
     setRatingError(null);
     try {
-	  await api.rateSituation(code, session.token, situationId, rating);
-    } catch (e: any) {
-      setRatingError(e?.message ?? "Не удалось сохранить оценку");
+      await api.rateSituation(code, session.token, situationId, rating);
+    } catch (caught: unknown) {
+      setRatings((current) => {
+        const next = { ...current };
+        if (previousRating === undefined) delete next[situationId];
+        else next[situationId] = previousRating;
+        return next;
+      });
+      const message = caught instanceof Error ? caught.message : `Не удалось оценить ситуацию ${roundIndex}`;
+      setRatingError(message);
     }
   };
 
   return (
-    <div className="app-shell">
-      <main className="app-main">
-        <section className="card">
-          <header className="card-header">
-            <div>
-              <h2 className="card-title">Итоги игры</h2>
-              <p className="card-subtitle">Матч {code}</p>
-            </div>
-            <div className="card-actions">
-			  <PlayerBadge state={state} playerId={playerId} />
-              <Link to="/" className="btn-ghost">← На главную</Link>
-              <ThemeToggleButton />
-            </div>
-          </header>
+    <div className="results-page">
+      <header className="public-table-toolbar">
+        <Link to="/" className="brand-link" aria-label="Мемы — на главную">Мемы</Link>
+        <ThemeToggleButton />
+      </header>
 
-          <p className="field-label">Финальный счёт</p>
-          <ResultsPodium players={players} />
+      <main className="results-page-main">
+        <GameResults players={state.players} rounds={roundHistory} historyError={historyError} />
 
-          <Link to="/create" className="btn" style={{ marginTop: "0.75rem" }}>
-            Новая игра
-          </Link>
-          <button type="button" className="btn-secondary" style={{ marginTop: "0.75rem", marginLeft: "0.75rem" }} onClick={() => setRatingsOpen((open) => !open)}>
-            Оценить ситуации
-          </button>
+        {session && (
+          <section className="situation-rating-section" aria-labelledby="rating-title">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setRatingsOpen((open) => !open)}
+              aria-expanded={ratingsOpen}
+            >
+              Оценить ситуации
+            </button>
 
-          {ratingsOpen && (
-            <section className="situation-rating-panel">
-              <h3 className="results-drawer-title">Оценка ситуаций</h3>
-              {ratingError && <p className="field-help" style={{ color: "#f97373" }}>{ratingError}</p>}
-              {roundHistory.map((round) => (
-                <div key={round.situationId} className="situation-rating-row">
-                  <span>{round.situationText}</span>
-                  <div className="star-rating" aria-label={`Оценка ситуации ${round.roundIndex}`}>
-                    {[1, 2, 3, 4, 5].map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={value <= (ratings[round.situationId] ?? 0) ? "star-rating-active" : ""}
-                        onClick={() => rate(round.situationId, value)}
-						disabled={!session}
-                      >
-                        ★
-                      </button>
-                    ))}
+            {ratingsOpen && (
+              <div className="situation-rating-panel">
+                <h2 id="rating-title">Оценка ситуаций</h2>
+                {ratingError && <p className="form-error" role="alert">{ratingError}</p>}
+                {roundHistory.length === 0 && <p className="muted">Пока нечего оценивать.</p>}
+                {roundHistory.map((round) => (
+                  <div key={round.situationId} className="situation-rating-row">
+                    <span>{round.situationText}</span>
+                    <div className="star-rating" aria-label={`Оценка ситуации ${round.roundIndex}`}>
+                      {[1, 2, 3, 4, 5].map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          className={value <= (ratings[round.situationId] ?? 0) ? "star-rating-active" : ""}
+                          onClick={() => rate(round.roundIndex, round.situationId, value)}
+                          aria-label={`Оценить ситуацию ${round.roundIndex} на ${value}`}
+                        >
+                          ★
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
-              {roundHistory.length === 0 && <p className="muted">Пока нечего оценивать.</p>}
-            </section>
-          )}
-
-          <section className="results-drawer" aria-label="Ситуации игры">
-            <h3 className="results-drawer-title">Ситуации</h3>
-            {historyError && <p className="field-help" style={{ color: "#f97373" }}>{historyError}</p>}
-            {roundHistory.length === 0 && !historyError && (
-              <p className="muted">Пока нет завершённых ситуаций.</p>
+                ))}
+              </div>
             )}
-            {roundHistory.map((round) => (
-              <details key={round.roundIndex} className="round-details">
-                <summary>
-                  <span>Раунд {round.roundIndex}</span>
-                  <strong>{round.situationText}</strong>
-                </summary>
-                <div className="round-meme-strip">
-                  {round.submissions.length === 0 && <p className="muted">Мемы не отправляли.</p>}
-                  {round.submissions.map((sub) => (
-                    <figure key={sub.id} className={`round-meme ${sub.isWinner ? "round-meme-winner" : ""}`}>
-                      <img src={resolveUrl(sub.meme.imageUrl)} alt={sub.meme.title ?? sub.playerName} />
-                      <figcaption>
-                        {sub.isWinner && <span className="winner-dot">Победитель</span>}
-                        {sub.playerName}
-                      </figcaption>
-                    </figure>
-                  ))}
-                </div>
-              </details>
-            ))}
           </section>
-        </section>
+        )}
       </main>
     </div>
   );

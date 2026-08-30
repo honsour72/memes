@@ -4,11 +4,12 @@ import { QRCodeSVG } from "qrcode.react";
 interface InviteLinkProps {
   code: string;
   url: string;
+  qrInitiallyVisible?: boolean;
 }
 
-export const InviteLink: React.FC<InviteLinkProps> = ({ code, url }) => {
+export const InviteLink: React.FC<InviteLinkProps> = ({ code, url, qrInitiallyVisible = false }) => {
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "manual">("idle");
-  const [showQR, setShowQR] = useState(false);
+  const [showQR, setShowQR] = useState(qrInitiallyVisible);
 
   const handleCopy = async () => {
     try {
