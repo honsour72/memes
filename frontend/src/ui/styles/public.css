@@ -304,6 +304,218 @@
   color: var(--danger);
 }
 
+.invite-block {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.6fr) minmax(260px, 1.4fr) auto;
+  gap: clamp(1rem, 3vw, 2rem);
+  align-items: end;
+  padding: clamp(1rem, 3vw, 2rem) 0;
+  border-top: 1px solid var(--strong-line);
+  border-bottom: 1px solid var(--strong-line);
+}
+
+.invite-code-wrap p {
+  margin: 0 0 0.35rem;
+}
+
+.invite-code {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: clamp(2.5rem, 7vw, 5.5rem);
+  font-weight: 850;
+  letter-spacing: 0.08em;
+  line-height: 0.9;
+}
+
+.invite-share-controls {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.invite-url {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: var(--bg-soft);
+  color: var(--fg-muted);
+  font: 0.78rem ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.invite-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.invite-copy-status {
+  margin: 0;
+}
+
+.invite-qr {
+  width: 232px;
+  justify-self: end;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.lobby-page {
+  min-height: 100dvh;
+  padding-bottom: 6rem;
+}
+
+.lobby-gamebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 clamp(1rem, 3vw, 2.5rem);
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--strong-line);
+}
+
+.lobby-gamebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lobby-main {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: clamp(2rem, 6vw, 5rem) clamp(1rem, 3vw, 2.5rem);
+}
+
+.lobby-card {
+  display: grid;
+  gap: clamp(1.5rem, 4vw, 3rem);
+}
+
+.lobby-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.lobby-header p,
+.lobby-header h1 {
+  margin: 0;
+}
+
+.lobby-header h1 {
+  margin-top: 0.2rem;
+  font-size: clamp(3rem, 10vw, 8rem);
+  line-height: 0.78;
+  letter-spacing: -0.06em;
+}
+
+.lobby-count {
+  font-size: clamp(1.5rem, 4vw, 3rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+}
+
+.lobby-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.5fr);
+  gap: clamp(1.5rem, 4vw, 3rem);
+}
+
+.lobby-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--strong-line);
+}
+
+.lobby-section-heading h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.lobby-section-heading span {
+  color: var(--fg-muted);
+}
+
+.lobby-player-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lobby-player-row {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 4.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.lobby-player-order {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.lobby-player-name {
+  min-width: 0;
+}
+
+.lobby-player-roles {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-left: 0.55rem;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+}
+
+.lobby-player-roles span + span::before {
+  content: "· ";
+}
+
+.lobby-table-link {
+  align-self: start;
+  padding: 1rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-soft);
+}
+
+.lobby-table-link p {
+  margin-top: 0;
+}
+
+.lobby-table-link .btn-secondary {
+  width: 100%;
+}
+
+.lobby-error {
+  margin-bottom: 0;
+}
+
+.lobby-sticky-action {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 90;
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--strong-line);
+  background: color-mix(in srgb, var(--body-bg) 94%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.lobby-sticky-action .sticky-primary {
+  width: min(100%, 620px);
+}
+
 @media (max-width: 700px) {
   .home-page {
     padding: 1rem;
@@ -352,5 +564,30 @@
 
   .additional-settings-grid {
     grid-template-columns: 1fr;
+  }
+
+  .invite-block,
+  .lobby-content {
+    grid-template-columns: 1fr;
+  }
+
+  .invite-qr {
+    justify-self: start;
+  }
+
+  .lobby-gamebar {
+    margin-inline: 1rem;
+  }
+
+  .lobby-gamebar-actions .btn-ghost {
+    padding-inline: 0.5rem;
+  }
+
+  .lobby-main {
+    padding: 2.5rem 1rem;
+  }
+
+  .lobby-header {
+    align-items: start;
   }
 }
