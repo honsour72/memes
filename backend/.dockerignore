@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+*.log
+*.test
+coverage.out
+server
+static/uploads/

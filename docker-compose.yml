@@ -1,0 +1,105 @@
+# Default full stack for VPS and quick local smoke tests.
+#
+# Typical usage:
+#   docker compose up -d --build        # db + backend + frontend
+#   docker compose up -d db             # db only (when running backend/frontend manually)
+#   docker compose run --rm backup      # pg_dump + upload archive into backups volume
+#
+# The backend keeps migrations embedded in the binary and applies them on
+# startup. Postgres remains plain storage; schema ownership stays in Go code.
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${DB_USER:-memes-admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-memes-admin}
+      POSTGRES_DB: ${DB_NAME:-memes}
+    ports:
+      - "127.0.0.1:${DB_PORT:-6404}:5432"
+    volumes:
+      - memes-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-memes-admin} -d ${DB_NAME:-memes}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${DB_USER:-memes-admin}:${DB_PASSWORD:-memes-admin}@db:5432/${DB_NAME:-memes}?sslmode=${DB_SSLMODE:-disable}
+      HOST_IP: 0.0.0.0
+      HTTP_PORT: 8080
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      STORAGE_DIR: /app/static/uploads/memes
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      DISABLE_AUTO_MIGRATE: ${DISABLE_AUTO_MIGRATE:-}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    volumes:
+      - memes-uploads:/app/static/uploads/memes
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-}
+        VITE_HOST_IP: ${VITE_HOST_IP:-}
+        VITE_API_PORT: ${BACKEND_PORT:-8080}
+        VITE_PUBLIC_ORIGIN: ${VITE_PUBLIC_ORIGIN:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-8081}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  backup:
+    image: postgres:16-alpine
+    profiles: ["ops"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${DB_PASSWORD:-memes-admin}
+      PGUSER: ${DB_USER:-memes-admin}
+      PGDATABASE: ${DB_NAME:-memes}
+      PGHOST: db
+      PGPORT: 5432
+      BACKUP_PREFIX: ${BACKUP_PREFIX:-memes}
+    volumes:
+      - memes-uploads:/source/uploads:ro
+      - memes-backups:/backups
+      - ./deploy/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+
+volumes:
+  memes-pgdata:
+  memes-uploads:
+  memes-backups:
