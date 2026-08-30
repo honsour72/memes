@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -70,12 +71,13 @@ func TestWSResolve(t *testing.T) {
 }
 
 func TestWSSubscribeWaitsForFrame(t *testing.T) {
-	db, _, err := sqlmock.New()
+	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	defer db.Close()
 	app := NewAppWithGame(db)
+	expectWSRoomExists(mock)
 	server := httptest.NewServer(app.Handler())
 	defer server.Close()
 
@@ -98,6 +100,7 @@ func TestWSSubscribeTableGetsPublicState(t *testing.T) {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	defer db.Close()
+	expectWSRoomExists(mock)
 	expectPublicWSState(mock)
 	app := NewAppWithGame(db)
 	server := httptest.NewServer(app.Handler())
@@ -125,6 +128,7 @@ func TestWSSubscribePlayerGetsOnlyOwnHand(t *testing.T) {
 	}
 	defer db.Close()
 	raw, hash := mustPlayerSession(t)
+	expectWSRoomExists(mock)
 	expectMatchByCode(mock, "ROOM", "match-1", "host-1", "in_progress")
 	expectPlayerByToken(mock, hash, "player-1", "match-1", true)
 	expectPlayerWSState(mock)
@@ -149,11 +153,12 @@ func TestWSSubscribePlayerGetsOnlyOwnHand(t *testing.T) {
 }
 
 func TestWSRejectsInvalidTokenBeforeHubSubscribe(t *testing.T) {
-	db, _, err := sqlmock.New()
+	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	defer db.Close()
+	expectWSRoomExists(mock)
 	app := NewAppWithGame(db)
 	server := httptest.NewServer(app.Handler())
 	defer server.Close()
@@ -168,11 +173,12 @@ func TestWSRejectsInvalidTokenBeforeHubSubscribe(t *testing.T) {
 }
 
 func TestWSRejectsOversizedSubscribeFrame(t *testing.T) {
-	db, _, err := sqlmock.New()
+	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	defer db.Close()
+	expectWSRoomExists(mock)
 	app := NewAppWithGame(db)
 	server := httptest.NewServer(app.Handler())
 	defer server.Close()
@@ -189,11 +195,12 @@ func TestWSRejectsOversizedSubscribeFrame(t *testing.T) {
 }
 
 func TestWSRejectsMissingSubscribeFrame(t *testing.T) {
-	db, _, err := sqlmock.New()
+	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	defer db.Close()
+	expectWSRoomExists(mock)
 	app := NewAppWithGame(db)
 	server := httptest.NewServer(app.Handler())
 	defer server.Close()
@@ -213,6 +220,7 @@ func TestWSRejectsSecondSubscribeFrame(t *testing.T) {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	defer db.Close()
+	expectWSRoomExists(mock)
 	expectPublicWSState(mock)
 	app := NewAppWithGame(db)
 	server := httptest.NewServer(app.Handler())
@@ -225,6 +233,47 @@ func TestWSRejectsSecondSubscribeFrame(t *testing.T) {
 	_ = readWSState(t, conn)
 	writeWSJSON(t, conn, subscribe)
 	assertWSCloseCode(t, conn, websocket.ClosePolicyViolation)
+}
+
+func TestWSUnknownRoomHandshakeIsRateLimited(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	app := NewAppWithGame(db)
+	app.RoomProbeLimiter = newFailureLimiter(2, time.Minute, 15*time.Minute, time.Now)
+	server := httptest.NewServer(app.Handler())
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/v1/ws/match/UNKNOWN"
+
+	for i, want := range []int{http.StatusNotFound, http.StatusNotFound, http.StatusTooManyRequests} {
+		if i < 2 {
+			mock.ExpectQuery(`FROM matches WHERE code = \$1`).
+				WithArgs("UNKNOWN").
+				WillReturnError(sql.ErrNoRows)
+		}
+		conn, response, err := websocket.DefaultDialer.Dial(wsURL, nil)
+		if conn != nil {
+			_ = conn.Close()
+		}
+		if err == nil {
+			t.Fatalf("unknown room attempt %d unexpectedly upgraded", i+1)
+		}
+		if response == nil || response.StatusCode != want {
+			status := 0
+			if response != nil {
+				status = response.StatusCode
+				_ = response.Body.Close()
+			}
+			t.Fatalf("unknown room attempt %d status = %d, want %d (err=%v)", i+1, status, want, err)
+		}
+		_ = response.Body.Close()
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("rate-limited websocket touched database: %v", err)
+	}
 }
 
 func dialWS(t *testing.T, serverURL, path string) *websocket.Conn {
@@ -283,6 +332,10 @@ func expectPublicWSState(mock sqlmock.Sqlmock) {
 			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
 		}))
 	mock.ExpectQuery(`FROM rounds r`).WithArgs("match-1").WillReturnError(sql.ErrNoRows)
+}
+
+func expectWSRoomExists(mock sqlmock.Sqlmock) {
+	expectMatchByCode(mock, "ROOM", "match-1", "host-1", "waiting_for_players")
 }
 
 func expectPlayerWSState(mock sqlmock.Sqlmock) {

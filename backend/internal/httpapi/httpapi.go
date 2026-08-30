@@ -16,14 +16,19 @@ import (
 )
 
 type App struct {
-	Store *store.Store
+	Store             *store.Store
+	RoomProbeLimiter  *failureLimiter
+	JoinLimiter       *attemptLimiter
+	TrustProxyHeaders bool
 }
 
 const apiV1Prefix = "/api/v1"
 
 func NewApp(db *sql.DB) *App {
 	return &App{
-		Store: store.New(db),
+		Store:            store.New(db),
+		RoomProbeLimiter: newFailureLimiter(30, time.Minute, 15*time.Minute, time.Now),
+		JoinLimiter:      newAttemptLimiter(30, time.Minute, time.Now),
 	}
 }
 
@@ -270,6 +275,18 @@ func playerToResponse(player *store.Player) playerResponse {
 }
 
 func (a *App) handleJoinMatch(w http.ResponseWriter, r *http.Request, code string) bool {
+	clientKey := a.roomRateLimitKey(r)
+	if a.JoinLimiter != nil {
+		allowed, retryAfter := a.JoinLimiter.allow(clientKey)
+		if !allowed {
+			writeRateLimited(w, retryAfter, "Слишком много попыток входа")
+			return false
+		}
+	}
+	if a.rejectBlockedRoomProbe(w, clientKey) {
+		return false
+	}
+
 	var req joinMatchRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -292,6 +309,7 @@ func (a *App) handleJoinMatch(w http.ResponseWriter, r *http.Request, code strin
 		return false
 	}
 	if m == nil {
+		a.recordUnknownRoom(clientKey)
 		writeError(w, http.StatusNotFound, "match not found")
 		return false
 	}

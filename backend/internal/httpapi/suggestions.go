@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -119,7 +118,7 @@ func (a *AppWithGame) handleSuggestMeme(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	ipHash := hashSuggestionIP(requestClientIP(r))
+	ipHash := hashSuggestionIP(requestClientIP(r, a.TrustProxyHeaders))
 	if a.SuggestionLimiter != nil {
 		allowed, retryAfter := a.SuggestionLimiter.allow(ipHash)
 		if !allowed {
@@ -153,20 +152,6 @@ func (a *AppWithGame) handleSuggestMeme(w http.ResponseWriter, r *http.Request) 
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{"suggestion": suggestionToDTO(*sug)})
-}
-
-func requestClientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		if i := strings.IndexByte(fwd, ','); i >= 0 {
-			return strings.TrimSpace(fwd[:i])
-		}
-		return strings.TrimSpace(fwd)
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
-	}
-	return r.RemoteAddr
 }
 
 func hashSuggestionIP(ip string) string {

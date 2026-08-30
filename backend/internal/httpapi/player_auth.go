@@ -45,11 +45,6 @@ func internalAuthError(err error) *authError {
 }
 
 func (a *AppWithGame) authenticateToken(ctx context.Context, code, rawToken string, requireActive bool) (*store.Match, *store.Player, *authError) {
-	tokenHash, err := playersession.Hash(rawToken)
-	if err != nil {
-		return nil, nil, unauthorized("invalid player token")
-	}
-
 	m, err := a.Store.GetMatchByCode(ctx, code)
 	if err != nil {
 		return nil, nil, internalAuthError(err)
@@ -57,21 +52,33 @@ func (a *AppWithGame) authenticateToken(ctx context.Context, code, rawToken stri
 	if m == nil {
 		return nil, nil, notFoundAuthError()
 	}
+	player, authErr := a.authenticateTokenForMatch(ctx, m, rawToken, requireActive)
+	return m, player, authErr
+}
+
+func (a *AppWithGame) authenticateTokenForMatch(ctx context.Context, m *store.Match, rawToken string, requireActive bool) (*store.Player, *authError) {
+	if m == nil {
+		return nil, notFoundAuthError()
+	}
+	tokenHash, err := playersession.Hash(rawToken)
+	if err != nil {
+		return nil, unauthorized("invalid player token")
+	}
 
 	p, err := a.Store.GetPlayerBySessionTokenHash(ctx, tokenHash)
 	if err != nil {
-		return nil, nil, internalAuthError(err)
+		return nil, internalAuthError(err)
 	}
 	if p == nil {
-		return nil, nil, unauthorized("invalid player token")
+		return nil, unauthorized("invalid player token")
 	}
 	if p.MatchID != m.ID {
-		return nil, nil, forbidden("player token belongs to another match")
+		return nil, forbidden("player token belongs to another match")
 	}
 	if requireActive && !p.IsActive {
-		return nil, nil, forbidden("player is inactive")
+		return nil, forbidden("player is inactive")
 	}
-	return m, p, nil
+	return p, nil
 }
 
 func (a *AppWithGame) requirePlayer(w http.ResponseWriter, r *http.Request, code string) (*store.Match, *store.Player, bool) {

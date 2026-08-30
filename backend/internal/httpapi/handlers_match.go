@@ -34,15 +34,23 @@ type AppWithGame struct {
 // Admin features require calling WithAdmin afterwards (disabled by default
 // so deployments without an admin token are safe).
 func NewAppWithGame(db *sql.DB) *AppWithGame {
-	st := store.New(db)
+	base := NewApp(db)
+	st := base.Store
 	reg := metrics.NewRegistry()
 	return &AppWithGame{
-		App:               &App{Store: st},
+		App:               base,
 		Engine:            game.NewEngine(st, reg),
 		Hub:               NewMatchHub(),
 		Metrics:           reg,
 		SuggestionLimiter: newSuggestionLimiter(3, time.Hour),
 	}
+}
+
+func (a *AppWithGame) SetTrustProxyHeaders(trust bool) *AppWithGame {
+	if a != nil && a.App != nil {
+		a.TrustProxyHeaders = trust
+	}
+	return a
 }
 
 // WithAdmin attaches admin routes + file storage. Browser auth uses
@@ -102,9 +110,16 @@ func (a *AppWithGame) broadcastState(code string) {
 // getMatchState loads match, players, current round, submissions and builds MatchState.
 func (a *AppWithGame) getMatchState(ctx context.Context, code, playerID string) (MatchState, error) {
 	m, err := a.Store.GetMatchByCode(ctx, code)
-	if err != nil || m == nil {
+	if err != nil {
 		return MatchState{}, err
 	}
+	if m == nil {
+		return MatchState{}, sql.ErrNoRows
+	}
+	return a.getMatchStateForMatch(ctx, m, playerID)
+}
+
+func (a *AppWithGame) getMatchStateForMatch(ctx context.Context, m *store.Match, playerID string) (MatchState, error) {
 	players, err := a.Store.ListPlayersByMatchID(ctx, m.ID)
 	if err != nil {
 		return MatchState{}, err
@@ -125,6 +140,23 @@ func (a *AppWithGame) handleGetMatchState(w http.ResponseWriter, r *http.Request
 	}
 	playerID := ""
 	ctx := logging.WithMatchCode(r.Context(), code)
+	clientKey := a.roomRateLimitKey(r)
+	if a.rejectBlockedRoomProbe(w, clientKey) {
+		return
+	}
+	lookupCtx, lookupCancel := context.WithTimeout(ctx, 5*time.Second)
+	m, err := a.Store.GetMatchByCode(lookupCtx, code)
+	lookupCancel()
+	if err != nil {
+		slog.ErrorContext(ctx, "get match", "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to load match")
+		return
+	}
+	if m == nil {
+		a.recordUnknownRoom(clientKey)
+		writeError(w, http.StatusNotFound, "match not found")
+		return
+	}
 	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 		rawToken, err := bearerToken(r)
 		if err != nil {
@@ -132,7 +164,7 @@ func (a *AppWithGame) handleGetMatchState(w http.ResponseWriter, r *http.Request
 			return
 		}
 		authCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, player, authErr := a.authenticateToken(authCtx, code, rawToken, true)
+		player, authErr := a.authenticateTokenForMatch(authCtx, m, rawToken, true)
 		cancel()
 		if authErr != nil {
 			writeError(w, authErr.Status, authErr.Message)
@@ -144,7 +176,7 @@ func (a *AppWithGame) handleGetMatchState(w http.ResponseWriter, r *http.Request
 	logging.AttachContextToRequest(r, ctx)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	state, err := a.getMatchState(ctx, code, playerID)
+	state, err := a.getMatchStateForMatch(ctx, m, playerID)
 	if err != nil {
 		slog.ErrorContext(ctx, "get match state", "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to load state")

@@ -157,6 +157,23 @@ func (a *AppWithGame) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := logging.WithMatchCode(r.Context(), code)
 	logging.AttachContextToRequest(r, ctx)
+	clientKey := a.roomRateLimitKey(r)
+	if a.rejectBlockedRoomProbe(w, clientKey) {
+		return
+	}
+	lookupCtx, lookupCancel := context.WithTimeout(ctx, 5*time.Second)
+	match, err := a.Store.GetMatchByCode(lookupCtx, code)
+	lookupCancel()
+	if err != nil {
+		slog.ErrorContext(ctx, "ws: get match", "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to load match")
+		return
+	}
+	if match == nil {
+		a.recordUnknownRoom(clientKey)
+		writeError(w, http.StatusNotFound, "match not found")
+		return
+	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
