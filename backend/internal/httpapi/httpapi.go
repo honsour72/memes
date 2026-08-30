@@ -194,6 +194,24 @@ func (a *App) handleCreateMatch(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	if err := a.Store.ValidateSelectableTagIDs(ctx, req.MemeTagIDs, "meme"); err != nil {
+		if errors.Is(err, store.ErrInvalidTagAssignment) {
+			writeError(w, http.StatusBadRequest, "memeTagIds contain an unknown, inactive, hidden, or incompatible tag")
+			return
+		}
+		slog.ErrorContext(ctx, "validate meme tags", "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to validate meme tags")
+		return
+	}
+	if err := a.Store.ValidateSelectableTagIDs(ctx, req.SituationTagIDs, "situation"); err != nil {
+		if errors.Is(err, store.ErrInvalidTagAssignment) {
+			writeError(w, http.StatusBadRequest, "situationTagIds contain an unknown, inactive, hidden, or incompatible tag")
+			return
+		}
+		slog.ErrorContext(ctx, "validate situation tags", "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to validate situation tags")
+		return
+	}
 
 	rawToken, tokenHash, err := playersession.New()
 	if err != nil {

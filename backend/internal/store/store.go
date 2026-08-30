@@ -20,13 +20,14 @@ type Store struct {
 }
 
 var (
-	ErrMatchNotJoinable = errors.New("match is not waiting for players")
-	ErrMatchFull        = errors.New("match is full")
-	ErrInvalidVote      = errors.New("vote target must be another player's submission in the same round")
-	ErrAlreadySubmitted = errors.New("player already submitted in this round")
-	ErrAlreadyVoted     = errors.New("player already voted in this round")
-	ErrRoundNotActive   = errors.New("round is not accepting submissions")
-	ErrMemeNotInHand    = errors.New("meme is not in player's hand")
+	ErrMatchNotJoinable     = errors.New("match is not waiting for players")
+	ErrMatchFull            = errors.New("match is full")
+	ErrInvalidVote          = errors.New("vote target must be another player's submission in the same round")
+	ErrAlreadySubmitted     = errors.New("player already submitted in this round")
+	ErrAlreadyVoted         = errors.New("player already voted in this round")
+	ErrRoundNotActive       = errors.New("round is not accepting submissions")
+	ErrMemeNotInHand        = errors.New("meme is not in player's hand")
+	ErrInvalidTagAssignment = errors.New("tag assignment contains an unknown, inactive, hidden, or incompatible tag")
 )
 
 func New(db *sql.DB) *Store {
@@ -1407,6 +1408,9 @@ func (s *Store) CreateTag(ctx context.Context, p CreateTagParams) (*Tag, error) 
 	if p.IsSafeDefault && p.RequiresExplicitSelection {
 		return nil, errors.New("tag cannot be default and explicit-only at the same time")
 	}
+	if (p.IsSafeDefault || p.RequiresExplicitSelection) && !p.IsFilterable {
+		return nil, errors.New("default and explicit-only tags must be visible to players")
+	}
 	row := s.DB.QueryRowContext(ctx, `
 		INSERT INTO tags (slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection)
 		VALUES ($1, $2, $3, $4, $5, $6)
@@ -1444,8 +1448,15 @@ func (s *Store) UpdateTag(ctx context.Context, id string, p UpdateTagParams) (*T
 	if p.RequiresExplicitSelection != nil {
 		nextRequiresExplicit = *p.RequiresExplicitSelection
 	}
+	nextFilterable := current.IsFilterable
+	if p.IsFilterable != nil {
+		nextFilterable = *p.IsFilterable
+	}
 	if nextSafeDefault && nextRequiresExplicit {
 		return nil, errors.New("tag cannot be default and explicit-only at the same time")
+	}
+	if (nextSafeDefault || nextRequiresExplicit) && !nextFilterable {
+		return nil, errors.New("default and explicit-only tags must be visible to players")
 	}
 	sets := []string{}
 	args := []interface{}{}
@@ -1513,15 +1524,18 @@ func (s *Store) DeleteTag(ctx context.Context, id string) error {
 // Wrapped in a transaction so we don't end up with a half-replaced set on
 // failure.
 func (s *Store) SetMemeTags(ctx context.Context, memeID string, tagIDs []string) error {
-	return setEntityTags(ctx, s.DB, "meme_tags", "meme_id", memeID, tagIDs)
+	return setEntityTags(ctx, s, "meme_tags", "meme_id", "meme", memeID, tagIDs)
 }
 
 func (s *Store) SetSituationTags(ctx context.Context, situationID string, tagIDs []string) error {
-	return setEntityTags(ctx, s.DB, "situation_tags", "situation_id", situationID, tagIDs)
+	return setEntityTags(ctx, s, "situation_tags", "situation_id", "situation", situationID, tagIDs)
 }
 
-func setEntityTags(ctx context.Context, db *sql.DB, table, fkCol, entityID string, tagIDs []string) error {
-	tx, err := db.BeginTx(ctx, nil)
+func setEntityTags(ctx context.Context, s *Store, table, fkCol, appliesTo, entityID string, tagIDs []string) error {
+	if err := s.validateTagIDs(ctx, tagIDs, appliesTo, false); err != nil {
+		return err
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -1541,6 +1555,58 @@ func setEntityTags(ctx context.Context, db *sql.DB, table, fkCol, entityID strin
 		}
 	}
 	return tx.Commit()
+}
+
+// ValidateSelectableTagIDs verifies tag IDs received from the public match
+// settings. Only active, player-visible tags that apply to the requested
+// content type may be selected.
+func (s *Store) ValidateSelectableTagIDs(ctx context.Context, tagIDs []string, appliesTo string) error {
+	return s.validateTagIDs(ctx, tagIDs, appliesTo, true)
+}
+
+func (s *Store) validateTagIDs(ctx context.Context, tagIDs []string, appliesTo string, requireFilterable bool) error {
+	if appliesTo != "meme" && appliesTo != "situation" {
+		return fmt.Errorf("%w: invalid content type", ErrInvalidTagAssignment)
+	}
+	unique := make([]string, 0, len(tagIDs))
+	seen := make(map[string]struct{}, len(tagIDs))
+	for _, rawID := range tagIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			return fmt.Errorf("%w: empty tag ID", ErrInvalidTagAssignment)
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return nil
+	}
+
+	query := `
+		SELECT COUNT(*)
+		FROM tags
+		WHERE id = ANY($1::uuid[])
+		  AND is_active = TRUE
+		  AND (applies_to = $2 OR applies_to = 'both')
+	`
+	if requireFilterable {
+		query += ` AND is_filterable = TRUE`
+	}
+	var validCount int
+	if err := s.DB.QueryRowContext(ctx, query, pq.Array(unique), appliesTo).Scan(&validCount); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
+			return fmt.Errorf("%w: malformed tag ID", ErrInvalidTagAssignment)
+		}
+		return err
+	}
+	if validCount != len(unique) {
+		return ErrInvalidTagAssignment
+	}
+	return nil
 }
 
 // ─── Admin / content management ────────────────────────────────────────────
@@ -1626,6 +1692,9 @@ type UpdateSituationParams struct {
 }
 
 func (s *Store) CreateMeme(ctx context.Context, p CreateMemeParams) (*MemeListItem, error) {
+	if err := s.validateTagIDs(ctx, p.TagIDs, "meme", false); err != nil {
+		return nil, err
+	}
 	var title interface{}
 	if p.Title != "" {
 		title = p.Title
@@ -1659,6 +1728,11 @@ func (s *Store) CreateMeme(ctx context.Context, p CreateMemeParams) (*MemeListIt
 }
 
 func (s *Store) UpdateMeme(ctx context.Context, id string, p UpdateMemeParams) (*MemeListItem, error) {
+	if p.TagIDs != nil {
+		if err := s.validateTagIDs(ctx, p.TagIDs, "meme", false); err != nil {
+			return nil, err
+		}
+	}
 	current, err := s.GetMemeRaw(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1732,6 +1806,9 @@ func (s *Store) MemeImageHashExists(ctx context.Context, imageSHA256, excludeID 
 }
 
 func (s *Store) BulkUpdateMemeTags(ctx context.Context, ids, addTagIDs, removeTagIDs []string) error {
+	if err := s.validateTagIDs(ctx, addTagIDs, "meme", false); err != nil {
+		return err
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1918,6 +1995,9 @@ func (s *Store) AdminSummary(ctx context.Context) (*AdminSummary, error) {
 }
 
 func (s *Store) CreateSituation(ctx context.Context, p CreateSituationParams) (*SituationListItem, error) {
+	if err := s.validateTagIDs(ctx, p.TagIDs, "situation", false); err != nil {
+		return nil, err
+	}
 	var language interface{}
 	if p.Language != "" {
 		language = p.Language
@@ -1943,6 +2023,11 @@ func (s *Store) CreateSituation(ctx context.Context, p CreateSituationParams) (*
 }
 
 func (s *Store) UpdateSituation(ctx context.Context, id string, p UpdateSituationParams) (*SituationListItem, error) {
+	if p.TagIDs != nil {
+		if err := s.validateTagIDs(ctx, p.TagIDs, "situation", false); err != nil {
+			return nil, err
+		}
+	}
 	current, err := s.GetSituationRaw(ctx, id)
 	if err != nil {
 		return nil, err

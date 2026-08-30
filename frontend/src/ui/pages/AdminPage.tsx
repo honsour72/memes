@@ -1350,13 +1350,22 @@ const TagsTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
       <form onSubmit={create} className="admin-form-card admin-tag-form">
         <input className="field-input" placeholder="slug" value={slug} onChange={(e) => setSlug(e.target.value)} />
         <input className="field-input" placeholder="Название" value={label} onChange={(e) => setLabel(e.target.value)} />
-        <select className="field-input" value={appliesTo} onChange={(e) => setAppliesTo(e.target.value as TagAppliesTo)}>
+        <select aria-label="Область нового тега" className="field-input" value={appliesTo} onChange={(e) => setAppliesTo(e.target.value as TagAppliesTo)}>
           <option value="both">мемы и ситуации</option>
           <option value="meme">только мемы</option>
           <option value="situation">только ситуации</option>
         </select>
-        <label className="admin-inline-check"><input type="checkbox" checked={isFilterable} onChange={(e) => setIsFilterable(e.target.checked)} />виден игрокам</label>
-        <select className="field-input" value={defaultMode} onChange={(e) => setDefaultMode(e.target.value as TagDefaultMode)}>
+        <label className="admin-inline-check"><input type="checkbox" checked={isFilterable} disabled={defaultMode !== "normal"} onChange={(e) => setIsFilterable(e.target.checked)} />виден игрокам</label>
+        <select
+          aria-label="Режим включения нового тега"
+          className="field-input"
+          value={defaultMode}
+          onChange={(e) => {
+            const mode = e.target.value as TagDefaultMode;
+            setDefaultMode(mode);
+            if (mode !== "normal") setIsFilterable(true);
+          }}
+        >
           {(["normal", "safe", "explicit"] as TagDefaultMode[]).map((mode) => (
             <option key={mode} value={mode}>{tagDefaultModeLabels[mode]}</option>
           ))}
@@ -1429,12 +1438,18 @@ const TagsTab: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
                         <option value="situation">{appliesToLabel.situation}</option>
                       </select>
                     )}
-                    {key === "visibility" && <label className="admin-inline-check"><input type="checkbox" checked={draft.isFilterable} onChange={(e) => saveTagVisibility(tag, e.target.checked)} />виден</label>}
+                    {key === "visibility" && <label className="admin-inline-check"><input type="checkbox" checked={draft.isFilterable} disabled={draft.isSafeDefault || draft.requiresExplicitSelection} onChange={(e) => saveTagVisibility(tag, e.target.checked)} />виден</label>}
                     {key === "defaultMode" && (
                       <select
                         className="field-input"
                         value={tagDefaultModeFromFlags(draft.isSafeDefault, draft.requiresExplicitSelection)}
-                        onChange={(e) => updateDraft(tag.id, tagDefaultModePatch(e.target.value as TagDefaultMode))}
+                        onChange={(e) => {
+                          const mode = e.target.value as TagDefaultMode;
+                          updateDraft(tag.id, {
+                            ...tagDefaultModePatch(mode),
+                            ...(mode === "normal" ? {} : { isFilterable: true }),
+                          });
+                        }}
                       >
                         {(["normal", "safe", "explicit"] as TagDefaultMode[]).map((mode) => (
                           <option key={mode} value={mode}>{tagDefaultModeLabels[mode]}</option>

@@ -35,7 +35,8 @@ CREATE TABLE tags (
     requires_explicit_selection BOOLEAN NOT NULL DEFAULT FALSE,
     is_active        BOOLEAN NOT NULL DEFAULT TRUE,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CHECK (NOT (is_safe_default AND requires_explicit_selection))
+    CHECK (NOT (is_safe_default AND requires_explicit_selection)),
+    CHECK (is_filterable OR NOT (is_safe_default OR requires_explicit_selection))
 );
 
 CREATE TABLE memes (

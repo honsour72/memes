@@ -502,6 +502,9 @@ func (a *Admin) createMeme(w http.ResponseWriter, r *http.Request) {
 			_ = a.Storage.Delete(ctx, params.ImageURL)
 		}
 		slog.ErrorContext(ctx, "admin create meme", "err", err)
+		if writeInvalidTagAssignment(w, err) {
+			return
+		}
 		if isDuplicateImageError(err) {
 			writeError(w, http.StatusConflict, "Такой файл уже загружен")
 			return
@@ -564,6 +567,9 @@ func (a *Admin) updateMeme(w http.ResponseWriter, r *http.Request, id string) {
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "admin update meme", "err", err)
+		if writeInvalidTagAssignment(w, err) {
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to update")
 		return
 	}
@@ -623,6 +629,9 @@ func (a *Admin) bulkUpdateMemeTags(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.Store.BulkUpdateMemeTags(ctx, body.IDs, body.AddTagIDs, body.RemoveTagIDs); err != nil {
 		slog.ErrorContext(ctx, "admin bulk meme tags", "err", err)
+		if writeInvalidTagAssignment(w, err) {
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to update tags")
 		return
 	}
@@ -691,6 +700,14 @@ func (a *Admin) ingestImage(ctx context.Context, src io.Reader, hintSize int64, 
 
 func isDuplicateImageError(err error) bool {
 	return err != nil && (strings.Contains(err.Error(), "memes_image_sha256_key") || strings.Contains(err.Error(), "duplicate key"))
+}
+
+func writeInvalidTagAssignment(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, store.ErrInvalidTagAssignment) {
+		return false
+	}
+	writeError(w, http.StatusBadRequest, "Выбран несуществующий, архивный или неподходящий тег")
+	return true
 }
 
 func (a *Admin) deleteMeme(w http.ResponseWriter, r *http.Request, id string) {
@@ -783,6 +800,9 @@ func (a *Admin) createSituation(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "admin create situation", "err", err)
+		if writeInvalidTagAssignment(w, err) {
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to create")
 		return
 	}
@@ -810,6 +830,9 @@ func (a *Admin) updateSituation(w http.ResponseWriter, r *http.Request, id strin
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "admin update situation", "err", err)
+		if writeInvalidTagAssignment(w, err) {
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to update")
 		return
 	}

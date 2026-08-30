@@ -220,6 +220,12 @@ func TestCreateMatch_WithSeparateTagModes(t *testing.T) {
 	defer db.Close()
 
 	now := time.Now()
+	mock.ExpectQuery(`SELECT COUNT\(\*\)\s+FROM tags\s+WHERE id = ANY\(\$1::uuid\[\]\).*AND is_filterable = TRUE`).
+		WithArgs(`{"tag-meme"}`, "meme").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(`SELECT COUNT\(\*\)\s+FROM tags\s+WHERE id = ANY\(\$1::uuid\[\]\).*AND is_filterable = TRUE`).
+		WithArgs(`{"tag-sit"}`, "situation").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO matches \(code, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode\)`).
 		WithArgs(sqlmock.AnyArg(), 4, 6, sqlmock.AnyArg(), sqlmock.AnyArg(), "leader_only", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "any").
@@ -259,6 +265,32 @@ func TestCreateMatch_WithSeparateTagModes(t *testing.T) {
 	}
 	if len(resp.Match.MemeTagIDs) != 1 || resp.Match.MemeTagIDs[0] != "tag-meme" || resp.Match.SituationTagMode != "any" {
 		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestCreateMatchRejectsHiddenOrIncompatibleSelectedTag(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectQuery(`SELECT COUNT\(\*\)\s+FROM tags\s+WHERE id = ANY\(\$1::uuid\[\]\).*AND is_filterable = TRUE`).
+		WithArgs(`{"hidden-tag"}`, "meme").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+
+	app := NewAppWithGame(db)
+	body := `{"displayName":"Alice","maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"winnerMode":"leader_only","memeTagIds":["hidden-tag"],"situationTagMode":"any"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("POST /api/v1/matches with hidden tag: want 400, got %d body %q", w.Code, w.Body.String())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("expectations: %v", err)

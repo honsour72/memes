@@ -42,6 +42,12 @@ func TestBaselinePlayerSessionSchema(t *testing.T) {
 	if err := Apply(context.Background(), db, migrations.FS, nil); err != nil {
 		t.Fatalf("apply baseline migration: %v", err)
 	}
+	if _, err := db.Exec(`
+		INSERT INTO tags (slug, label, is_filterable, requires_explicit_selection)
+		VALUES ('hidden-explicit', 'Hidden explicit', FALSE, TRUE)
+	`); err == nil {
+		t.Fatal("baseline accepted an explicit-only tag hidden from match settings")
+	}
 
 	checks := []struct {
 		table      string

@@ -520,6 +520,68 @@ func TestCreateTagRejectsConflictingDefaults(t *testing.T) {
 	}
 }
 
+func TestCreateTagRejectsExplicitTagHiddenFromPlayers(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	_, err = New(db).CreateTag(context.Background(), CreateTagParams{
+		Slug:                      "cnb-tech",
+		Label:                     "CnB Tech",
+		AppliesTo:                 "both",
+		IsFilterable:              false,
+		RequiresExplicitSelection: true,
+	})
+	if err == nil {
+		t.Fatal("CreateTag: want validation error for hidden explicit tag, got nil")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestSetMemeTagsRejectsInactiveUnknownOrWrongScopeTagsBeforeMutation(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectQuery(`SELECT COUNT\(\*\)\s+FROM tags\s+WHERE id = ANY\(\$1::uuid\[\]\)\s+AND is_active = TRUE\s+AND \(applies_to = \$2 OR applies_to = 'both'\)`).
+		WithArgs(`{"tag-1","tag-2"}`, "meme").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+	err = New(db).SetMemeTags(context.Background(), "meme-1", []string{"tag-1", "tag-2"})
+	if !errors.Is(err, ErrInvalidTagAssignment) {
+		t.Fatalf("SetMemeTags error = %v, want ErrInvalidTagAssignment", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestValidateSelectableTagIDsRejectsHiddenTag(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectQuery(`SELECT COUNT\(\*\)\s+FROM tags\s+WHERE id = ANY\(\$1::uuid\[\]\)\s+AND is_active = TRUE\s+AND \(applies_to = \$2 OR applies_to = 'both'\)\s+AND is_filterable = TRUE`).
+		WithArgs(`{"tag-1"}`, "situation").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+
+	err = New(db).ValidateSelectableTagIDs(context.Background(), []string{"tag-1"}, "situation")
+	if !errors.Is(err, ErrInvalidTagAssignment) {
+		t.Fatalf("ValidateSelectableTagIDs error = %v, want ErrInvalidTagAssignment", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
 func TestUpdateTagRejectsConflictingDefaults(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -541,6 +603,30 @@ func TestUpdateTagRejectsConflictingDefaults(t *testing.T) {
 	_, err = s.UpdateTag(ctx, "tag-1", UpdateTagParams{RequiresExplicitSelection: &explicit})
 	if err == nil {
 		t.Fatal("UpdateTag: want validation error, got nil")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestUpdateTagRejectsHidingExplicitTag(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	now := time.Now()
+	mock.ExpectQuery(`SELECT id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection, is_active, created_at\s+FROM tags WHERE id = \$1`).
+		WithArgs("tag-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "slug", "label", "applies_to", "is_filterable", "is_safe_default", "requires_explicit_selection", "is_active", "created_at",
+		}).AddRow("tag-1", "cnb-tech", "CnB Tech", "both", true, false, true, true, now))
+
+	hidden := false
+	_, err = New(db).UpdateTag(context.Background(), "tag-1", UpdateTagParams{IsFilterable: &hidden})
+	if err == nil {
+		t.Fatal("UpdateTag: want validation error for hidden explicit tag, got nil")
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("expectations: %v", err)
