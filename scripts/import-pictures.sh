@@ -4,11 +4,14 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage:
-  scripts/import-pictures.sh [--dry-run] [--memes-dir DIR] [--situations-file FILE]
+  scripts/import-pictures.sh [--dry-run] [--memes-dir DIR]
+    [--situations-file FILE] [--situation-tags-file TSV]
 
 Imports content through the Admin API as inactive drafts. Source files are not
 modified. Images are copied to a temporary directory with extensions matching
 their real MIME type; AVIF files are converted to JPEG with sips or ImageMagick.
+Situation tag manifests contain a physical source line number and comma-separated
+tag slugs. Prefix a slug with ! when it must be configured as explicit-only.
 
 Environment for a real import:
   ADMIN_API_BASE  Backend origin, default http://127.0.0.1:8080
@@ -19,6 +22,7 @@ EOF
 dry_run=false
 memes_dir=""
 situations_file=""
+situation_tags_file=""
 
 while (( $# > 0 )); do
   case "$1" in
@@ -34,6 +38,11 @@ while (( $# > 0 )); do
     --situations-file)
       [[ $# -ge 2 ]] || { echo "--situations-file requires a path" >&2; exit 2; }
       situations_file="$2"
+      shift 2
+      ;;
+    --situation-tags-file)
+      [[ $# -ge 2 ]] || { echo "--situation-tags-file requires a path" >&2; exit 2; }
+      situation_tags_file="$2"
       shift 2
       ;;
     -h|--help)
@@ -66,6 +75,14 @@ if [[ -n "$situations_file" && ! -f "$situations_file" ]]; then
   echo "Situations file not found: $situations_file" >&2
   exit 2
 fi
+if [[ -n "$situation_tags_file" && ! -f "$situation_tags_file" ]]; then
+  echo "Situation tags file not found: $situation_tags_file" >&2
+  exit 2
+fi
+if [[ -n "$situation_tags_file" && -z "$situations_file" ]]; then
+  echo "--situation-tags-file requires --situations-file" >&2
+  exit 2
+fi
 
 for required_command in file curl jq mktemp; do
   command -v "$required_command" >/dev/null 2>&1 || {
@@ -94,8 +111,67 @@ mkdir -p "$work_dir/images"
 max_upload_bytes=$((5 * 1024 * 1024))
 prepared=0
 uploaded=0
+updated=0
 skipped=0
 failed=0
+
+validate_situation_tags_manifest() {
+  local source_line_count
+  [[ -n "$situation_tags_file" ]] || return 0
+  source_line_count="$(awk 'END { print NR + 0 }' "$situations_file")"
+  awk -F '\t' -v max_line="$source_line_count" '
+    function trim(value) {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+      return value
+    }
+    /^[[:space:]]*($|#)/ { next }
+    {
+      line_number = trim($1)
+      specs = trim($2)
+      if (NF != 2) {
+        printf "Invalid situation tag manifest row %d: expected two tab-separated fields\n", NR > "/dev/stderr"
+        invalid = 1
+        next
+      }
+      if (line_number !~ /^[0-9]+$/ || line_number < 1 || line_number > max_line) {
+        printf "Invalid source line at manifest row %d: %s (expected 1..%d)\n", NR, line_number, max_line > "/dev/stderr"
+        invalid = 1
+      } else if (seen[line_number]++) {
+        printf "Duplicate source line at manifest row %d: %s\n", NR, line_number > "/dev/stderr"
+        invalid = 1
+      }
+      count = split(specs, tags, ",")
+      if (specs == "" || count < 1) {
+        printf "Missing tag slug at manifest row %d\n", NR > "/dev/stderr"
+        invalid = 1
+      }
+      for (i = 1; i <= count; i++) {
+        tag = trim(tags[i])
+        if (tag !~ /^!?[a-z0-9][a-z0-9-]*$/) {
+          printf "Invalid tag slug at manifest row %d: %s\n", NR, tag > "/dev/stderr"
+          invalid = 1
+        }
+      }
+    }
+    END { exit invalid ? 1 : 0 }
+  ' "$situation_tags_file"
+}
+
+tag_specs_for_line() {
+  local source_line="$1"
+  [[ -n "$situation_tags_file" ]] || return 0
+  awk -F '\t' -v source_line="$source_line" '
+    /^[[:space:]]*($|#)/ { next }
+    $1 == source_line {
+      value = $2
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+      print value
+      exit
+    }
+  ' "$situation_tags_file"
+}
+
+validate_situation_tags_manifest
 
 extension_for_mime() {
   case "$1" in
@@ -203,40 +279,147 @@ if [[ -n "$memes_dir" ]]; then
 fi
 
 import_situations() {
-  local known_texts="$work_dir/existing-situations.txt"
+  local existing_situations="$work_dir/existing-situations.json"
+  local tags_response="$work_dir/tags-response.json"
   local response_file="$work_dir/situation-response.json"
-  local status payload text
-  : > "$known_texts"
+  local status payload text line_number tag_specs tag_ids existing_count existing
+  local current_tag_ids merged_tag_ids situation_id returned_situation
+  local requested_tag require_explicit offset batch_count
+  local -a requested_tags
+  printf '[]\n' > "$existing_situations"
 
   if [[ "$dry_run" != true ]]; then
-    if ! status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
-      "$admin_api_base/api/v1/admin/situations?limit=500" \
-      --header "Authorization: Bearer $admin_token")"; then
-      echo "Failed to load existing situations" >&2
-      return 1
+    offset=0
+    while true; do
+      if ! status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
+        "$admin_api_base/api/v1/admin/situations?limit=500&offset=$offset" \
+        --header "Authorization: Bearer $admin_token")"; then
+        echo "Failed to load existing situations" >&2
+        return 1
+      fi
+      if [[ "$status" != "200" ]]; then
+        echo "Loading situations failed with HTTP $status" >&2
+        jq -r '.error // empty' "$response_file" >&2 || true
+        return 1
+      fi
+      batch_count="$(jq '.situations // [] | length' "$response_file")"
+      jq -cs '.[0] + (.[1].situations // [])' "$existing_situations" "$response_file" \
+        > "$existing_situations.tmp"
+      mv "$existing_situations.tmp" "$existing_situations"
+      (( batch_count == 500 )) || break
+      offset=$((offset + batch_count))
+    done
+
+    if [[ -n "$situation_tags_file" ]]; then
+      if ! status="$(curl --silent --show-error --output "$tags_response" --write-out '%{http_code}' \
+        "$admin_api_base/api/v1/admin/tags" \
+        --header "Authorization: Bearer $admin_token")"; then
+        echo "Failed to load admin tags" >&2
+        return 1
+      fi
+      if [[ "$status" != "200" ]]; then
+        echo "Loading admin tags failed with HTTP $status" >&2
+        jq -r '.error // empty' "$tags_response" >&2 || true
+        return 1
+      fi
     fi
-    if [[ "$status" != "200" ]]; then
-      echo "Loading situations failed with HTTP $status" >&2
-      jq -r '.error // empty' "$response_file" >&2 || true
-      return 1
-    fi
-    jq -r '.situations[]?.text' "$response_file" > "$known_texts"
   fi
 
+  line_number=0
   while IFS= read -r text || [[ -n "$text" ]]; do
+    line_number=$((line_number + 1))
     text="${text%$'\r'}"
     [[ -n "${text//[[:space:]]/}" ]] || continue
+    tag_specs="$(tag_specs_for_line "$line_number")"
     prepared=$((prepared + 1))
     if [[ "$dry_run" == true ]]; then
-      echo "Situation ready: $text"
+      if [[ -n "$tag_specs" ]]; then
+        echo "Situation ready [tags: $tag_specs]: $text"
+      else
+        echo "Situation ready: $text"
+      fi
       continue
     fi
-    if grep -Fqx -- "$text" "$known_texts"; then
-      skipped=$((skipped + 1))
-      echo "Duplicate situation skipped: $text"
+
+    tag_ids='[]'
+    if [[ -n "$tag_specs" ]]; then
+      IFS=',' read -r -a requested_tags <<< "$tag_specs"
+      for requested_tag in "${requested_tags[@]}"; do
+        requested_tag="${requested_tag#${requested_tag%%[![:space:]]*}}"
+        requested_tag="${requested_tag%${requested_tag##*[![:space:]]}}"
+        require_explicit=false
+        if [[ "$requested_tag" == !* ]]; then
+          require_explicit=true
+          requested_tag="${requested_tag#!}"
+        fi
+        existing_count="$(jq --arg slug "$requested_tag" '[.tags[]? | select(.slug == $slug)] | length' "$tags_response")"
+        if [[ "$existing_count" != "1" ]]; then
+          echo "Tag must resolve to exactly one admin tag: $requested_tag" >&2
+          failed=$((failed + 1))
+          tag_ids=''
+          break
+        fi
+        existing="$(jq -c --arg slug "$requested_tag" '.tags[] | select(.slug == $slug)' "$tags_response")"
+        if ! jq -e '.isActive == true and (.appliesTo == "situation" or .appliesTo == "both")' >/dev/null <<< "$existing"; then
+          echo "Tag is inactive or cannot be assigned to situations: $requested_tag" >&2
+          failed=$((failed + 1))
+          tag_ids=''
+          break
+        fi
+        if [[ "$require_explicit" == true ]] && ! jq -e '.requiresExplicitSelection == true' >/dev/null <<< "$existing"; then
+          echo "Tag is not configured as explicit-only: $requested_tag" >&2
+          failed=$((failed + 1))
+          tag_ids=''
+          break
+        fi
+        tag_ids="$(jq -c --arg id "$(jq -r '.id' <<< "$existing")" '. + [$id] | unique' <<< "$tag_ids")"
+      done
+      [[ -n "$tag_ids" ]] || continue
+    fi
+
+    existing_count="$(jq --arg text "$text" '[.[] | select(.text == $text)] | length' "$existing_situations")"
+    if (( existing_count > 1 )); then
+      echo "Multiple existing situations have identical text; refusing ambiguous update: $text" >&2
+      failed=$((failed + 1))
       continue
     fi
-    payload="$(jq -n --arg text "$text" '{text: $text, language: "ru", tagIds: []}')"
+    if [[ "$existing_count" == "1" ]]; then
+      existing="$(jq -c --arg text "$text" '.[] | select(.text == $text)' "$existing_situations")"
+      current_tag_ids="$(jq -c '(.tagIds // []) | unique' <<< "$existing")"
+      merged_tag_ids="$(jq -c --argjson desired "$tag_ids" '(.tagIds // []) + $desired | unique' <<< "$existing")"
+      if [[ "$current_tag_ids" == "$merged_tag_ids" ]]; then
+        skipped=$((skipped + 1))
+        echo "Existing situation already up to date: $text"
+        continue
+      fi
+      situation_id="$(jq -r '.id' <<< "$existing")"
+      payload="$(jq -n --argjson tag_ids "$merged_tag_ids" '{tagIds: $tag_ids}')"
+      if ! status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
+        --request PATCH "$admin_api_base/api/v1/admin/situations/$situation_id" \
+        --header "Authorization: Bearer $admin_token" \
+        --header "Content-Type: application/json" \
+        --data "$payload")"; then
+        echo "Situation tag update request failed: $text" >&2
+        failed=$((failed + 1))
+        continue
+      fi
+      if [[ "$status" != "200" ]]; then
+        echo "Situation tag update failed with HTTP $status: $text" >&2
+        jq -r '.error // empty' "$response_file" >&2 || true
+        failed=$((failed + 1))
+        continue
+      fi
+      returned_situation="$(jq -c '.situation' "$response_file")"
+      jq -c --arg id "$situation_id" --argjson updated "$returned_situation" \
+        'map(if .id == $id then $updated else . end)' "$existing_situations" \
+        > "$existing_situations.tmp"
+      mv "$existing_situations.tmp" "$existing_situations"
+      updated=$((updated + 1))
+      echo "Situation tags updated: $text"
+      continue
+    fi
+
+    payload="$(jq -n --arg text "$text" --argjson tag_ids "$tag_ids" '{text: $text, language: "ru", tagIds: $tag_ids}')"
     if ! status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
       --request POST "$admin_api_base/api/v1/admin/situations" \
       --header "Authorization: Bearer $admin_token" \
@@ -248,7 +431,10 @@ import_situations() {
     fi
     if [[ "$status" == "201" ]]; then
       uploaded=$((uploaded + 1))
-      printf '%s\n' "$text" >> "$known_texts"
+      returned_situation="$(jq -c '.situation' "$response_file")"
+      jq -c --argjson created "$returned_situation" '. + [$created]' "$existing_situations" \
+        > "$existing_situations.tmp"
+      mv "$existing_situations.tmp" "$existing_situations"
       echo "Draft situation uploaded: $text"
     else
       echo "Situation upload failed with HTTP $status: $text" >&2
@@ -262,7 +448,7 @@ if [[ -n "$situations_file" ]]; then
   import_situations || failed=$((failed + 1))
 fi
 
-echo "Prepared: $prepared; uploaded: $uploaded; skipped: $skipped; failed: $failed"
+echo "Prepared: $prepared; uploaded: $uploaded; updated: $updated; skipped: $skipped; failed: $failed"
 if (( failed > 0 )); then
   exit 1
 fi

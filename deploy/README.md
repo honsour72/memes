@@ -133,7 +133,8 @@ machine holding the source files; sources are never modified:
 ```bash
 ./scripts/import-pictures.sh --dry-run \
   --memes-dir /path/to/pictures \
-  --situations-file /path/to/situations.txt
+  --situations-file /path/to/situations.txt \
+  --situation-tags-file /path/to/situation-tags.tsv
 ```
 
 For the real import, temporarily configure `ADMIN_TOKEN` on the backend and
@@ -144,16 +145,22 @@ ADMIN_API_BASE=https://memes.example.com \
 ADMIN_TOKEN='<temporary-trusted-script-token>' \
 ./scripts/import-pictures.sh \
   --memes-dir /path/to/pictures \
-  --situations-file /path/to/situations.txt
+  --situations-file /path/to/situations.txt \
+  --situation-tags-file /path/to/situation-tags.tsv
 ```
 
 The importer sends every record through the Admin API, so MIME, dimensions,
 size, duplicate image hash and tag rules are enforced. AVIF sources are
 converted in a temporary directory using macOS `sips` or ImageMagick `magick`;
 mislabelled JPEG/PNG/GIF/WebP files get the correct temporary extension. Exact
-duplicate situations and duplicate image hashes are skipped on reruns. Remove
-the temporary `ADMIN_TOKEN` from the deployment after import if scripts no
-longer need it.
+duplicate situations and duplicate image hashes are skipped on reruns. A
+situation tag manifest is a TSV file containing the physical source line number
+and comma-separated tag slugs. Prefix a slug with `!` (for example,
+`4<TAB>!cnb-tech`) to make the importer verify that the admin tag is active,
+applies to situations and requires explicit selection. On a rerun, missing tags
+are added to an existing exact-text situation without removing its other tags or
+changing its active state. Remove the temporary `ADMIN_TOKEN` from the
+deployment after import if scripts no longer need it.
 
 To preserve full hands for a situation-limited game, every selected meme pool
 needs at least `players × hand size + (players − 1) × (rounds − 1)` unique
