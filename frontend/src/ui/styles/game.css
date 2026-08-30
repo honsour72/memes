@@ -100,6 +100,268 @@
   color: #fff;
 }
 
+.meme-image-fallback {
+  display: flex;
+  min-height: 180px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1rem;
+  background: var(--bg-soft);
+  color: var(--fg-muted);
+  text-align: center;
+}
+
+.meme-image-fallback > span {
+  font-size: 2.25rem;
+  line-height: 1;
+}
+
+.round-header {
+  padding: clamp(1rem, 3vw, 2rem) 0;
+  border-top: 1px solid var(--strong-line);
+  border-bottom: 1px solid var(--strong-line);
+}
+
+.round-header p {
+  margin: 0 0 0.75rem;
+}
+
+.round-header h1 {
+  max-width: 28ch;
+  margin: 0;
+  font-size: clamp(1.8rem, 5.5vw, 4.8rem);
+  font-weight: 750;
+  line-height: 0.98;
+  overflow-wrap: anywhere;
+}
+
+.meme-carousel {
+  display: grid;
+  grid-auto-columns: min(82vw, 520px);
+  grid-auto-flow: column;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.25rem max(0px, calc((100% - min(82vw, 520px)) / 2)) 1rem;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-padding-inline: max(0px, calc((100% - min(82vw, 520px)) / 2));
+  scroll-snap-type: inline mandatory;
+}
+
+.meme-carousel-card,
+.shared-table-card {
+  position: relative;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: var(--card-bg);
+  color: var(--fg);
+  cursor: pointer;
+  overflow: hidden;
+  text-align: left;
+}
+
+.meme-carousel-card {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: clamp(320px, 58dvh, 620px);
+  scroll-snap-align: center;
+}
+
+.meme-carousel-card[aria-disabled="true"],
+.shared-table-card[aria-disabled="true"] {
+  cursor: default;
+}
+
+.meme-carousel-card-selected,
+.shared-table-card-selected {
+  border-color: var(--strong-line);
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.meme-carousel-image,
+.shared-table-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  background: #0f100d;
+}
+
+.meme-image-fallback.meme-carousel-image,
+.meme-image-fallback.shared-table-image {
+  display: flex;
+  min-height: 180px;
+}
+
+.meme-carousel-caption,
+.shared-table-author {
+  display: block;
+  min-height: var(--control-height);
+  padding: 0.75rem 0.9rem;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.shared-table {
+  min-width: 0;
+}
+
+.shared-table-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.shared-table-header h2 {
+  margin: 0.2rem 0 0;
+  font-size: clamp(1.7rem, 4vw, 3.5rem);
+  line-height: 1;
+}
+
+.shared-table-header p {
+  margin-block: 0;
+}
+
+.shared-table-progress {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.shared-table-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: clamp(0.5rem, 1.5vw, 1rem);
+}
+
+.shared-table-card {
+  display: grid;
+  grid-template-rows: minmax(160px, 1fr) auto;
+  min-height: 250px;
+}
+
+.empty-table-message {
+  display: grid;
+  min-height: 200px;
+  margin: 0;
+  place-items: center;
+  border: 1px dashed var(--border-subtle);
+  color: var(--fg-muted);
+  text-align: center;
+}
+
+.game-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.game-drawer {
+  width: min(92vw, 420px);
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 1.25rem;
+  border: 0;
+  border-left: 1px solid var(--strong-line);
+  border-radius: 0;
+  background: var(--card-bg);
+  color: var(--fg);
+  overflow-y: auto;
+}
+
+.game-drawer-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.game-drawer-heading p,
+.game-drawer-heading h2 {
+  margin: 0;
+}
+
+.game-drawer-heading h2 {
+  margin-top: 0.2rem;
+  font-size: 2.5rem;
+}
+
+.game-drawer-progress {
+  margin: 1rem 0;
+  color: var(--fg-muted);
+}
+
+.game-score-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-score-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.game-score-row > .btn-ghost {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.game-role-label {
+  margin-left: 0.35rem;
+  color: var(--fg-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.game-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 1.25rem;
+}
+
+@media (min-width: 900px) {
+  .meme-carousel {
+    grid-auto-columns: min(44vw, 560px);
+    padding-inline: max(0px, calc((100% - min(44vw, 560px)) / 2));
+    scroll-padding-inline: max(0px, calc((100% - min(44vw, 560px)) / 2));
+  }
+}
+
+@media (max-width: 620px) {
+  .shared-table-header {
+    align-items: start;
+    flex-direction: column;
+  }
+
+  .shared-table-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .shared-table-card {
+    min-height: 210px;
+    grid-template-rows: minmax(130px, 1fr) auto;
+  }
+}
+
 .play-menu-button {
   display: none;
 }
