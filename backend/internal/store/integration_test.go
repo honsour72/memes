@@ -79,6 +79,58 @@ func TestAddSubmissionRollsBackSubmissionAndHandWhenEventFails(t *testing.T) {
 	}
 }
 
+func TestCompleteRoundWithWinnersRollsBackStatusWinnerAndScoreWhenEventFails(t *testing.T) {
+	db := openStoreIntegrationDB(t, "winner_atomicity_test")
+	seedVoteGame(t, db)
+	ctx := context.Background()
+
+	if _, err := db.ExecContext(ctx, `
+		CREATE FUNCTION reject_winner_event() RETURNS trigger AS $$
+		BEGIN
+			IF NEW.event_type = 'leader_pick' THEN
+				RAISE EXCEPTION 'forced winner event failure';
+			END IF;
+			RETURN NEW;
+		END;
+		$$ LANGUAGE plpgsql;
+		CREATE TRIGGER reject_winner_event
+		BEFORE INSERT ON game_events
+		FOR EACH ROW EXECUTE FUNCTION reject_winner_event();
+	`); err != nil {
+		t.Fatalf("install winner event failure trigger: %v", err)
+	}
+
+	err := New(db).CompleteRoundWithWinners(
+		ctx,
+		voteMatchID,
+		voteRoundID,
+		[]string{otherPlayerID},
+		"leader_pick",
+		map[string]any{"submission_ids": []string{otherSubmissionID}},
+	)
+	if err == nil || errors.Is(err, ErrRoundNotActive) {
+		t.Fatalf("CompleteRoundWithWinners error = %v, want forced event failure", err)
+	}
+
+	var status string
+	if err := db.QueryRowContext(ctx, `SELECT status FROM rounds WHERE id = $1`, voteRoundID).Scan(&status); err != nil {
+		t.Fatalf("read round status: %v", err)
+	}
+	var winnerCount, score, eventCount int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM round_winners WHERE round_id = $1`, voteRoundID).Scan(&winnerCount); err != nil {
+		t.Fatalf("count winners: %v", err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT score FROM players WHERE id = $1`, otherPlayerID).Scan(&score); err != nil {
+		t.Fatalf("read score: %v", err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM game_events WHERE round_id = $1`, voteRoundID).Scan(&eventCount); err != nil {
+		t.Fatalf("count events: %v", err)
+	}
+	if status != "waiting_for_decision" || winnerCount != 0 || score != 0 || eventCount != 0 {
+		t.Fatalf("rollback state: status=%s winners=%d score=%d events=%d", status, winnerCount, score, eventCount)
+	}
+}
+
 func openStoreIntegrationDB(t *testing.T, schema string) *sql.DB {
 	t.Helper()
 	baseDSN := os.Getenv("TEST_DATABASE_URL")

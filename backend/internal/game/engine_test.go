@@ -168,6 +168,95 @@ func TestSubmitMemeRejectsNonSubmissionRound(t *testing.T) {
 	}
 }
 
+func TestLeaderPickRequiresSingleSubmission(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	err = NewEngine(store.New(db), nil).LeaderPick(context.Background(), "round-1", []string{"submission-1", "submission-2"})
+	if !errors.Is(err, ErrSingleWinnerRequired) {
+		t.Fatalf("LeaderPick error = %v, want ErrSingleWinnerRequired", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("multiple winner selection touched resolution state: %v", err)
+	}
+}
+
+func TestLeaderPickRejectsSubmissionOutsideCurrentRound(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	expectEngineRound(mock, "waiting_for_decision")
+	mock.ExpectQuery(`FROM round_submissions rs`).
+		WithArgs("round-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "round_id", "player_id", "meme_id", "submitted_at", "display_name", "title", "image_url",
+		}).AddRow("submission-1", "round-1", "player-1", "meme-1", time.Now(), "Alice", "One", "/one.png"))
+
+	err = NewEngine(store.New(db), nil).LeaderPick(context.Background(), "round-1", []string{"foreign-submission"})
+	if !errors.Is(err, ErrInvalidWinner) {
+		t.Fatalf("LeaderPick error = %v, want ErrInvalidWinner", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("invalid winner selection touched resolution state: %v", err)
+	}
+}
+
+func TestSkipRoundCompletesAnyActiveRoundWithoutWinner(t *testing.T) {
+	for _, status := range []string{"waiting_for_submissions", "waiting_for_decision"} {
+		t.Run(status, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("sqlmock: %v", err)
+			}
+			defer db.Close()
+
+			expectEngineRound(mock, status)
+			mock.ExpectBegin()
+			mock.ExpectExec(`UPDATE rounds\s+SET status = 'completed', ended_at = now\(\)`).
+				WithArgs("round-1", "match-1").
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(`INSERT INTO game_events`).
+				WithArgs("match-1", "round-1", "host-1", "round_skipped", []byte(nil)).
+				WillReturnResult(sqlmock.NewResult(1, 1))
+			mock.ExpectCommit()
+			mock.ExpectQuery(`FROM matches WHERE id = \$1`).
+				WithArgs("match-1").
+				WillReturnRows(sqlmock.NewRows([]string{
+					"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
+					"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
+					"situation_tag_ids", "situation_tag_mode", "created_at",
+				}).AddRow("match-1", "ROOM", "in_progress", time.Now(), "host-1", 3, 6, 1, nil, "leader_only", "{}", "{}", "{}", "any", time.Now()))
+			mock.ExpectQuery(`SELECT situation_id FROM rounds WHERE match_id = \$1`).
+				WithArgs("match-1").
+				WillReturnRows(sqlmock.NewRows([]string{"situation_id"}).AddRow("situation-1"))
+			mock.ExpectExec(`UPDATE matches SET status = \$1`).
+				WithArgs("completed", "match-1").
+				WillReturnResult(sqlmock.NewResult(0, 1))
+
+			if err := NewEngine(store.New(db), nil).SkipRound(context.Background(), "round-1", "host-1"); err != nil {
+				t.Fatalf("SkipRound: %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("skip unexpectedly read submissions, votes, or winners: %v", err)
+			}
+		})
+	}
+}
+
+func expectEngineRound(mock sqlmock.Sqlmock, status string) {
+	mock.ExpectQuery(`FROM rounds r JOIN situations s ON s.id = r.situation_id WHERE r.id = \$1`).
+		WithArgs("round-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "match_id", "round_index", "leader_player_id", "situation_id", "status", "started_at", "ended_at", "winner_mode_override", "created_at", "text",
+		}).AddRow("round-1", "match-1", 1, "leader-1", "situation-1", status, time.Now(), nil, nil, time.Now(), "A situation"))
+}
+
 func matchRows(matchID, tagIDs string) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",

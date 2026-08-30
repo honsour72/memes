@@ -70,6 +70,120 @@ func TestAddSubmissionRollsBackWhenEventInsertFails(t *testing.T) {
 	}
 }
 
+func TestCompleteRoundAsSkipped(t *testing.T) {
+	t.Run("commits round and event together", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock: %v", err)
+		}
+		defer db.Close()
+
+		mock.ExpectBegin()
+		mock.ExpectExec(`UPDATE rounds\s+SET status = 'completed', ended_at = now\(\)\s+WHERE id = \$1 AND match_id = \$2\s+AND status IN`).
+			WithArgs("round-1", "match-1").
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`INSERT INTO game_events`).
+			WithArgs("match-1", "round-1", "host-1", "round_skipped", []byte(nil)).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectCommit()
+
+		if err := New(db).CompleteRoundAsSkipped(context.Background(), "match-1", "round-1", "host-1"); err != nil {
+			t.Fatalf("CompleteRoundAsSkipped: %v", err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("expectations: %v", err)
+		}
+	})
+
+	t.Run("rejects an already resolved round", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock: %v", err)
+		}
+		defer db.Close()
+
+		mock.ExpectBegin()
+		mock.ExpectExec(`UPDATE rounds`).
+			WithArgs("round-1", "match-1").
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectRollback()
+
+		err = New(db).CompleteRoundAsSkipped(context.Background(), "match-1", "round-1", "host-1")
+		if !errors.Is(err, ErrRoundNotActive) {
+			t.Fatalf("CompleteRoundAsSkipped error = %v, want ErrRoundNotActive", err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("expectations: %v", err)
+		}
+	})
+}
+
+func TestCompleteRoundWithWinnersRollsBackWhenEventFails(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE rounds\s+SET status = 'completed', ended_at = now\(\)\s+WHERE id = \$1 AND match_id = \$2\s+AND status = 'waiting_for_decision'`).
+		WithArgs("round-1", "match-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO round_winners`).
+		WithArgs("round-1", "winner-1").
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`UPDATE players SET score = score \+ 1`).
+		WithArgs("winner-1", "match-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO game_events`).
+		WithArgs("match-1", "round-1", nil, "leader_pick", sqlmock.AnyArg()).
+		WillReturnError(errors.New("event insert failed"))
+	mock.ExpectRollback()
+
+	err = New(db).CompleteRoundWithWinners(
+		context.Background(),
+		"match-1",
+		"round-1",
+		[]string{"winner-1"},
+		"leader_pick",
+		map[string]any{"submission_ids": []string{"submission-1"}},
+	)
+	if err == nil || err.Error() != "event insert failed" {
+		t.Fatalf("CompleteRoundWithWinners error = %v, want event failure", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestAddVoteMapsVoterRoundUniqueViolation(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT status FROM rounds WHERE id = \$1 FOR UPDATE`).
+		WithArgs("round-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("waiting_for_decision"))
+	mock.ExpectExec(`INSERT INTO round_votes`).
+		WithArgs("round-1", "player-1", "submission-2").
+		WillReturnError(&pgconn.PgError{
+			Code:           "23505",
+			ConstraintName: "round_votes_round_id_voter_player_id_key",
+		})
+	mock.ExpectRollback()
+
+	err = New(db).AddVote(context.Background(), "round-1", "player-1", "submission-2")
+	if !errors.Is(err, ErrAlreadyVoted) {
+		t.Fatalf("AddVote error = %v, want ErrAlreadyVoted", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
 func TestCountPlayers(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

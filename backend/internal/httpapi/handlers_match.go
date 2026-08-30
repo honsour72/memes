@@ -294,11 +294,17 @@ func (a *AppWithGame) handleVote(w http.ResponseWriter, r *http.Request, code st
 		return
 	}
 	if err := a.Store.AddVote(ctx, round.ID, playerID, req.SubmissionID); err != nil {
-		if errors.Is(err, store.ErrInvalidVote) {
+		switch {
+		case errors.Is(err, store.ErrInvalidVote):
 			writeErrorWithCode(w, http.StatusBadRequest, "Нельзя голосовать за свой мем", "invalid_vote_target")
-			return
+		case errors.Is(err, store.ErrAlreadyVoted):
+			writeErrorWithCode(w, http.StatusConflict, "Голос уже принят", "already_voted")
+		case errors.Is(err, store.ErrRoundNotActive):
+			writeErrorWithCode(w, http.StatusConflict, "Раунд уже завершён", "round_not_active")
+		default:
+			slog.ErrorContext(ctx, "record vote", "err", err)
+			writeError(w, http.StatusInternalServerError, "failed to record vote")
 		}
-		writeError(w, http.StatusBadRequest, "vote failed (already voted?)")
 		return
 	}
 	if m.WinnerMode == "vote_only" {
@@ -311,7 +317,15 @@ func (a *AppWithGame) handleVote(w http.ResponseWriter, r *http.Request, code st
 		}
 		voteCount, _ := a.Store.CountVotesForRound(ctx, round.ID)
 		if voteCount >= nonLeaderCount {
-			_ = a.Engine.RecordVotes(ctx, round.ID)
+			if err := a.Engine.RecordVotes(ctx, round.ID); err != nil {
+				if errors.Is(err, store.ErrRoundNotActive) {
+					writeErrorWithCode(w, http.StatusConflict, "Раунд уже завершён", "round_not_active")
+					return
+				}
+				slog.ErrorContext(ctx, "complete vote round", "err", err)
+				writeError(w, http.StatusInternalServerError, "failed to complete vote")
+				return
+			}
 		}
 	}
 	state, _ := a.getMatchState(ctx, code, playerID)
@@ -386,7 +400,11 @@ func (a *AppWithGame) handleSkipRoundWait(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "no active round")
 		return
 	}
-	if err := a.Engine.SkipWaiting(ctx, round.ID); err != nil {
+	if err := a.Engine.SkipRound(ctx, round.ID, playerID); err != nil {
+		if errors.Is(err, store.ErrRoundNotActive) {
+			writeErrorWithCode(w, http.StatusConflict, "Раунд уже завершён", "round_not_active")
+			return
+		}
 		slog.ErrorContext(ctx, "skip round wait", "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to skip waiting")
 		return
@@ -446,13 +464,22 @@ func (a *AppWithGame) handleLeaderPick(w http.ResponseWriter, r *http.Request, c
 		writeError(w, http.StatusForbidden, "only leader can pick")
 		return
 	}
-	if len(req.SubmissionIDs) == 0 {
-		writeError(w, http.StatusBadRequest, "submissionIds required")
+	if len(req.SubmissionIDs) != 1 {
+		writeErrorWithCode(w, http.StatusBadRequest, "Нужно выбрать ровно один мем", "single_winner_required")
 		return
 	}
 	if err := a.Engine.LeaderPick(ctx, round.ID, req.SubmissionIDs); err != nil {
-		slog.ErrorContext(ctx, "leader pick", "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to pick")
+		switch {
+		case errors.Is(err, game.ErrSingleWinnerRequired):
+			writeErrorWithCode(w, http.StatusBadRequest, "Нужно выбрать ровно один мем", "single_winner_required")
+		case errors.Is(err, game.ErrInvalidWinner):
+			writeErrorWithCode(w, http.StatusBadRequest, "Этот мем не относится к текущему раунду", "invalid_winner")
+		case errors.Is(err, store.ErrRoundNotActive):
+			writeErrorWithCode(w, http.StatusConflict, "Раунд уже завершён", "round_not_active")
+		default:
+			slog.ErrorContext(ctx, "leader pick", "err", err)
+			writeError(w, http.StatusInternalServerError, "failed to pick")
+		}
 		return
 	}
 	state, _ := a.getMatchState(ctx, code, playerID)

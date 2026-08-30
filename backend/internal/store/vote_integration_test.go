@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
+	"time"
 )
 
 const (
@@ -43,6 +45,137 @@ func TestAddVoteAcceptsAnotherPlayersSubmissionInRound(t *testing.T) {
 	if err := New(db).AddVote(context.Background(), voteRoundID, voterPlayerID, otherSubmissionID); err != nil {
 		t.Fatalf("AddVote rejected a valid submission: %v", err)
 	}
+}
+
+func TestRoundResolutionRaceAllowsExactlyOneCommit(t *testing.T) {
+	db := openStoreIntegrationDB(t, "round_resolution_race_test")
+	seedVoteGame(t, db)
+	s := New(db)
+
+	type outcome struct {
+		action string
+		err    error
+	}
+	start := make(chan struct{})
+	results := make(chan outcome, 2)
+	go func() {
+		<-start
+		results <- outcome{action: "skip", err: s.CompleteRoundAsSkipped(context.Background(), voteMatchID, voteRoundID, leaderPlayerID)}
+	}()
+	go func() {
+		<-start
+		results <- outcome{action: "winner", err: s.CompleteRoundWithWinners(
+			context.Background(), voteMatchID, voteRoundID, []string{otherPlayerID}, "leader_pick", map[string]any{"submission_ids": []string{otherSubmissionID}},
+		)}
+	}()
+	close(start)
+
+	first, second := <-results, <-results
+	outcomes := map[string]error{first.action: first.err, second.action: second.err}
+	winner := ""
+	for action, err := range outcomes {
+		if err == nil {
+			if winner != "" {
+				t.Fatalf("both round resolutions committed: %#v", outcomes)
+			}
+			winner = action
+			continue
+		}
+		if !errors.Is(err, ErrRoundNotActive) {
+			t.Fatalf("%s resolution error = %v, want ErrRoundNotActive for loser", action, err)
+		}
+	}
+	if winner == "" {
+		t.Fatalf("neither round resolution committed: %#v", outcomes)
+	}
+
+	var winnerCount, score, skippedEvents, winnerEvents int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM round_winners WHERE round_id = $1`, voteRoundID).Scan(&winnerCount); err != nil {
+		t.Fatalf("count winners: %v", err)
+	}
+	if err := db.QueryRow(`SELECT score FROM players WHERE id = $1`, otherPlayerID).Scan(&score); err != nil {
+		t.Fatalf("read winner score: %v", err)
+	}
+	if err := db.QueryRow(`
+		SELECT
+			COUNT(*) FILTER (WHERE event_type = 'round_skipped'),
+			COUNT(*) FILTER (WHERE event_type = 'leader_pick')
+		FROM game_events WHERE round_id = $1
+	`, voteRoundID).Scan(&skippedEvents, &winnerEvents); err != nil {
+		t.Fatalf("count resolution events: %v", err)
+	}
+	if winner == "skip" {
+		if winnerCount != 0 || score != 0 || skippedEvents != 1 || winnerEvents != 0 {
+			t.Fatalf("skip won but state is winners=%d score=%d skipped_events=%d winner_events=%d", winnerCount, score, skippedEvents, winnerEvents)
+		}
+	} else if winnerCount != 1 || score != 1 || skippedEvents != 0 || winnerEvents != 1 {
+		t.Fatalf("winner pick won but state is winners=%d score=%d skipped_events=%d winner_events=%d", winnerCount, score, skippedEvents, winnerEvents)
+	}
+}
+
+func TestVoteBlockedBehindSkipDoesNotCommit(t *testing.T) {
+	db := openStoreIntegrationDB(t, "vote_skip_lock_race_test")
+	seedVoteGame(t, db)
+	ctx := context.Background()
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin skip transaction: %v", err)
+	}
+	defer tx.Rollback()
+	var status string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM rounds WHERE id = $1 FOR UPDATE`, voteRoundID).Scan(&status); err != nil {
+		t.Fatalf("lock round for skip: %v", err)
+	}
+
+	voteResult := make(chan error, 1)
+	go func() {
+		voteResult <- New(db).AddVote(context.Background(), voteRoundID, voterPlayerID, otherSubmissionID)
+	}()
+	waitForBlockedRoundLock(t, db)
+
+	if _, err := tx.ExecContext(ctx, `UPDATE rounds SET status = 'completed', ended_at = now() WHERE id = $1`, voteRoundID); err != nil {
+		t.Fatalf("complete locked round: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit skipped round: %v", err)
+	}
+	if err := <-voteResult; !errors.Is(err, ErrRoundNotActive) {
+		t.Fatalf("blocked vote error = %v, want ErrRoundNotActive", err)
+	}
+	var voteCount int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM round_votes WHERE round_id = $1`, voteRoundID).Scan(&voteCount); err != nil {
+		t.Fatalf("count votes: %v", err)
+	}
+	if voteCount != 0 {
+		t.Fatalf("vote committed after skip: count=%d", voteCount)
+	}
+}
+
+func waitForBlockedRoundLock(t *testing.T, db *sql.DB) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		var blocked bool
+		err := db.QueryRow(`
+			SELECT EXISTS (
+				SELECT 1
+				FROM pg_stat_activity
+				WHERE datname = current_database()
+				  AND pid <> pg_backend_pid()
+				  AND wait_event_type = 'Lock'
+				  AND query LIKE '%SELECT status FROM rounds WHERE id%FOR UPDATE%'
+			)
+		`).Scan(&blocked)
+		if err != nil {
+			t.Fatalf("inspect blocked vote: %v", err)
+		}
+		if blocked {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("vote did not block on the round lock")
 }
 
 func TestListSubmissionsUsesStableAnonymousOrder(t *testing.T) {

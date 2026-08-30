@@ -163,13 +163,11 @@ func TestPlayerImpersonation_TokenIdentityWinsOverPublicID(t *testing.T) {
 			name:       "vote",
 			path:       "/api/v1/matches/ROOM/rounds/current/vote",
 			body:       `{"submissionId":"submission-1"}`,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusInternalServerError,
 			winnerMode: "vote_only",
 			prepare: func(mock sqlmock.Sqlmock, playerID string) {
 				expectCurrentRound(mock, "match-1", "leader-2", "waiting_for_decision")
-				mock.ExpectExec(`INSERT INTO round_votes`).
-					WithArgs("round-1", playerID, "submission-1").
-					WillReturnError(sql.ErrConnDone)
+				mock.ExpectBegin().WillReturnError(sql.ErrConnDone)
 			},
 		},
 		{
@@ -442,9 +440,14 @@ func TestVoteReturnsInvalidTargetCodeForOwnSubmission(t *testing.T) {
 	expectMatchByCodeWithWinnerMode(mock, "ROOM", "match-1", "host-1", "in_progress", "vote_only")
 	expectPlayerByToken(mock, hash, "player-1", "match-1", true)
 	expectCurrentRound(mock, "match-1", "leader-2", "waiting_for_decision")
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT status FROM rounds WHERE id = \$1 FOR UPDATE`).
+		WithArgs("round-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("waiting_for_decision"))
 	mock.ExpectExec(`INSERT INTO round_votes`).
 		WithArgs("round-1", "player-1", "submission-1").
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
 
 	app := NewAppWithGame(db)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/ROOM/rounds/current/vote", bytes.NewBufferString(`{"submissionId":"submission-1"}`))
@@ -516,6 +519,85 @@ func TestSubmitReturnsAlreadySubmittedConflictCode(t *testing.T) {
 	}
 	if resp.Code != "already_submitted" {
 		t.Fatalf("submit conflict code = %q, want already_submitted", resp.Code)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestLeaderPickRejectsMultipleSubmissionIDs(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	raw, hash := mustPlayerSession(t)
+	expectMatchByCode(mock, "ROOM", "match-1", "host-1", "in_progress")
+	expectPlayerByToken(mock, hash, "leader-2", "match-1", true)
+	expectCurrentRound(mock, "match-1", "leader-2", "waiting_for_decision")
+
+	app := NewAppWithGame(db)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/ROOM/rounds/current/leader-pick", bytes.NewBufferString(`{"submissionIds":["submission-1","submission-2"]}`))
+	req.Header.Set("Authorization", "Bearer "+raw)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("multiple leader winners: got %d body %q, want 400", w.Code, w.Body.String())
+	}
+	var resp errorResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode multiple winner response: %v", err)
+	}
+	if resp.Code != "single_winner_required" {
+		t.Fatalf("multiple winner code = %q, want single_winner_required", resp.Code)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("multiple winner request touched resolution state: %v", err)
+	}
+}
+
+func TestVoteReturnsAlreadyVotedConflictCode(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	raw, hash := mustPlayerSession(t)
+	expectMatchByCodeWithWinnerMode(mock, "ROOM", "match-1", "host-1", "in_progress", "vote_only")
+	expectPlayerByToken(mock, hash, "player-1", "match-1", true)
+	expectCurrentRound(mock, "match-1", "leader-2", "waiting_for_decision")
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT status FROM rounds WHERE id = \$1 FOR UPDATE`).
+		WithArgs("round-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("waiting_for_decision"))
+	mock.ExpectExec(`INSERT INTO round_votes`).
+		WithArgs("round-1", "player-1", "submission-2").
+		WillReturnError(&pgconn.PgError{
+			Code:           "23505",
+			ConstraintName: "round_votes_round_id_voter_player_id_key",
+		})
+	mock.ExpectRollback()
+
+	app := NewAppWithGame(db)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/ROOM/rounds/current/vote", bytes.NewBufferString(`{"submissionId":"submission-2"}`))
+	req.Header.Set("Authorization", "Bearer "+raw)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("repeat vote: got %d body %q, want 409", w.Code, w.Body.String())
+	}
+	var resp errorResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode repeat vote response: %v", err)
+	}
+	if resp.Code != "already_voted" {
+		t.Fatalf("repeat vote code = %q, want already_voted", resp.Code)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("expectations: %v", err)

@@ -2,7 +2,6 @@ package game
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"time"
@@ -17,6 +16,8 @@ var (
 	ErrNotEnoughMemes         = errors.New("not enough active memes available for selected tags")
 	ErrMemeNotInHand          = store.ErrMemeNotInHand
 	ErrMemeAlreadyPlayed      = errors.New("meme was already played in this match")
+	ErrSingleWinnerRequired   = errors.New("leader must select exactly one winner")
+	ErrInvalidWinner          = errors.New("winner submission does not belong to current round")
 )
 
 type Engine struct {
@@ -123,51 +124,51 @@ func (e *Engine) SubmitMeme(ctx context.Context, roundID, playerID, memeID strin
 
 // LeaderPick records leader's chosen submission(s) as winner(s), completes round, advances game.
 func (e *Engine) LeaderPick(ctx context.Context, roundID string, submissionIDs []string) error {
+	if len(submissionIDs) != 1 {
+		return ErrSingleWinnerRequired
+	}
 	r, err := e.Store.GetRoundByID(ctx, roundID)
-	if err != nil || r == nil {
+	if err != nil {
 		return err
 	}
-	if r.Status != "waiting_for_decision" {
-		return nil
+	if r == nil || r.Status != "waiting_for_decision" {
+		return store.ErrRoundNotActive
 	}
 	subs, err := e.Store.ListSubmissionsForRound(ctx, roundID)
 	if err != nil {
 		return err
 	}
-	subByID := make(map[string]store.Submission)
-	for _, s := range subs {
-		subByID[s.ID] = s
-	}
-	var winnerPlayerIDs []string
-	seen := make(map[string]bool)
-	for _, id := range submissionIDs {
-		if sub, ok := subByID[id]; ok && !seen[sub.PlayerID] {
-			winnerPlayerIDs = append(winnerPlayerIDs, sub.PlayerID)
-			seen[sub.PlayerID] = true
+	winnerPlayerID := ""
+	for _, submission := range subs {
+		if submission.ID == submissionIDs[0] {
+			winnerPlayerID = submission.PlayerID
+			break
 		}
 	}
-	if len(winnerPlayerIDs) == 0 {
-		return nil
+	if winnerPlayerID == "" {
+		return ErrInvalidWinner
 	}
-	if err := e.Store.AddRoundWinners(ctx, roundID, winnerPlayerIDs); err != nil {
+	if err := e.Store.CompleteRoundWithWinners(
+		ctx,
+		r.MatchID,
+		roundID,
+		[]string{winnerPlayerID},
+		"leader_pick",
+		map[string]interface{}{"submission_ids": submissionIDs},
+	); err != nil {
 		return err
 	}
-	for _, pid := range winnerPlayerIDs {
-		_ = e.Store.IncrementPlayerScore(ctx, pid, 1)
-	}
-	if err := e.Store.UpdateRoundStatus(ctx, roundID, "completed"); err != nil {
-		return err
-	}
-	payload, _ := json.Marshal(map[string]interface{}{"submission_ids": submissionIDs})
-	_ = e.Store.InsertGameEvent(ctx, r.MatchID, roundID, "", "leader_pick", payload)
 	return e.advanceAfterRound(ctx, r.MatchID)
 }
 
 // RecordVotes counts votes, determines winner(s) by max votes, completes round.
 func (e *Engine) RecordVotes(ctx context.Context, roundID string) error {
 	r, err := e.Store.GetRoundByID(ctx, roundID)
-	if err != nil || r == nil || r.Status != "waiting_for_decision" {
+	if err != nil {
 		return err
+	}
+	if r == nil || r.Status != "waiting_for_decision" {
+		return store.ErrRoundNotActive
 	}
 	counts, err := e.Store.VoteCountsBySubmission(ctx, roundID)
 	if err != nil {
@@ -198,18 +199,11 @@ func (e *Engine) RecordVotes(ctx context.Context, roundID string) error {
 		}
 	}
 	if len(winnerPlayerIDs) == 0 {
-		return nil
+		return ErrInvalidWinner
 	}
-	if err := e.Store.AddRoundWinners(ctx, roundID, winnerPlayerIDs); err != nil {
+	if err := e.Store.CompleteRoundWithWinners(ctx, r.MatchID, roundID, winnerPlayerIDs, "vote_winner", nil); err != nil {
 		return err
 	}
-	for _, pid := range winnerPlayerIDs {
-		_ = e.Store.IncrementPlayerScore(ctx, pid, 1)
-	}
-	if err := e.Store.UpdateRoundStatus(ctx, roundID, "completed"); err != nil {
-		return err
-	}
-	_ = e.Store.InsertGameEvent(ctx, r.MatchID, roundID, "", "vote_winner", nil)
 	return e.advanceAfterRound(ctx, r.MatchID)
 }
 
@@ -318,53 +312,22 @@ func (e *Engine) TryTransitionToDecision(ctx context.Context, roundID string) er
 	if count < expectedSubmissions {
 		return nil
 	}
-	return e.Store.UpdateRoundStatus(ctx, roundID, "waiting_for_decision")
+	_, err = e.Store.UpdateRoundStatusIfCurrent(ctx, roundID, "waiting_for_submissions", "waiting_for_decision")
+	return err
 }
 
-func (e *Engine) SkipWaiting(ctx context.Context, roundID string) error {
+func (e *Engine) SkipRound(ctx context.Context, roundID, actorPlayerID string) error {
 	r, err := e.Store.GetRoundByID(ctx, roundID)
-	if err != nil || r == nil {
+	if err != nil {
 		return err
 	}
-
-	switch r.Status {
-	case "waiting_for_submissions":
-		count, err := e.Store.CountSubmissionsForRound(ctx, roundID)
-		if err != nil {
-			return err
-		}
-		if count == 0 {
-			if err := e.Store.UpdateRoundStatus(ctx, roundID, "completed"); err != nil {
-				return err
-			}
-			return e.advanceAfterRound(ctx, r.MatchID)
-		}
-		return e.Store.UpdateRoundStatus(ctx, roundID, "waiting_for_decision")
-	case "waiting_for_decision":
-		m, err := e.Store.GetMatchByID(ctx, r.MatchID)
-		if err != nil || m == nil {
-			return err
-		}
-		if m.WinnerMode != "vote_only" {
-			if err := e.Store.UpdateRoundStatus(ctx, roundID, "completed"); err != nil {
-				return err
-			}
-			return e.advanceAfterRound(ctx, r.MatchID)
-		}
-		counts, err := e.Store.VoteCountsBySubmission(ctx, roundID)
-		if err != nil {
-			return err
-		}
-		if len(counts) == 0 {
-			if err := e.Store.UpdateRoundStatus(ctx, roundID, "completed"); err != nil {
-				return err
-			}
-			return e.advanceAfterRound(ctx, r.MatchID)
-		}
-		return e.RecordVotes(ctx, roundID)
-	default:
-		return nil
+	if r == nil {
+		return store.ErrRoundNotActive
 	}
+	if err := e.Store.CompleteRoundAsSkipped(ctx, r.MatchID, r.ID, actorPlayerID); err != nil {
+		return err
+	}
+	return e.advanceAfterRound(ctx, r.MatchID)
 }
 
 func filterActivePlayers(players []store.Player) []store.Player {

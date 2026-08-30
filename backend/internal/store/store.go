@@ -24,6 +24,7 @@ var (
 	ErrMatchFull        = errors.New("match is full")
 	ErrInvalidVote      = errors.New("vote target must be another player's submission in the same round")
 	ErrAlreadySubmitted = errors.New("player already submitted in this round")
+	ErrAlreadyVoted     = errors.New("player already voted in this round")
 	ErrRoundNotActive   = errors.New("round is not accepting submissions")
 	ErrMemeNotInHand    = errors.New("meme is not in player's hand")
 )
@@ -876,6 +877,107 @@ func (s *Store) UpdateRoundStatus(ctx context.Context, roundID, status string) e
 	return err
 }
 
+func (s *Store) CompleteRoundAsSkipped(ctx context.Context, matchID, roundID, actorPlayerID string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.ExecContext(ctx, `
+		UPDATE rounds
+		SET status = 'completed', ended_at = now()
+		WHERE id = $1 AND match_id = $2
+		  AND status IN ('waiting_for_submissions', 'waiting_for_decision')
+	`, roundID, matchID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrRoundNotActive
+	}
+	if err := insertGameEventTx(ctx, tx, matchID, roundID, actorPlayerID, "round_skipped", nil); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) CompleteRoundWithWinners(
+	ctx context.Context,
+	matchID, roundID string,
+	winnerPlayerIDs []string,
+	eventType string,
+	payload interface{},
+) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.ExecContext(ctx, `
+		UPDATE rounds
+		SET status = 'completed', ended_at = now()
+		WHERE id = $1 AND match_id = $2
+		  AND status = 'waiting_for_decision'
+	`, roundID, matchID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrRoundNotActive
+	}
+
+	for _, playerID := range winnerPlayerIDs {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO round_winners (round_id, player_id) VALUES ($1, $2)
+		`, roundID, playerID); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `
+			UPDATE players SET score = score + 1 WHERE id = $1 AND match_id = $2
+		`, playerID, matchID)
+		if err != nil {
+			return err
+		}
+		updated, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if updated != 1 {
+			return fmt.Errorf("winner player %s does not belong to match %s", playerID, matchID)
+		}
+	}
+	if err := insertGameEventTx(ctx, tx, matchID, roundID, "", eventType, payload); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) UpdateRoundStatusIfCurrent(ctx context.Context, roundID, from, to string) (bool, error) {
+	query := `UPDATE rounds SET status = $1 WHERE id = $2 AND status = $3`
+	if to == "completed" {
+		query = `UPDATE rounds SET status = $1, ended_at = now() WHERE id = $2 AND status = $3`
+	}
+	result, err := s.DB.ExecContext(ctx, query, to, roundID, from)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 1, nil
+}
+
 func (s *Store) AddSubmission(ctx context.Context, matchID, roundID, playerID, memeID string) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -988,7 +1090,26 @@ func (s *Store) CountSubmissionsForRound(ctx context.Context, roundID string) (i
 }
 
 func (s *Store) AddVote(ctx context.Context, roundID, voterPlayerID, submissionID string) error {
-	result, err := s.DB.ExecContext(ctx, `
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var status string
+	if err := tx.QueryRowContext(ctx, `
+		SELECT status FROM rounds WHERE id = $1 FOR UPDATE
+	`, roundID).Scan(&status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrRoundNotActive
+		}
+		return err
+	}
+	if status != "waiting_for_decision" {
+		return ErrRoundNotActive
+	}
+
+	result, err := tx.ExecContext(ctx, `
 		INSERT INTO round_votes (round_id, voter_player_id, submission_id)
 		SELECT $1, $2, rs.id
 		FROM round_submissions rs
@@ -997,7 +1118,7 @@ func (s *Store) AddVote(ctx context.Context, roundID, voterPlayerID, submissionI
 		  AND rs.player_id <> $2
 	`, roundID, voterPlayerID, submissionID)
 	if err != nil {
-		return err
+		return mapVoteError(err)
 	}
 	inserted, err := result.RowsAffected()
 	if err != nil {
@@ -1006,7 +1127,17 @@ func (s *Store) AddVote(ctx context.Context, roundID, voterPlayerID, submissionI
 	if inserted != 1 {
 		return ErrInvalidVote
 	}
-	return nil
+	return tx.Commit()
+}
+
+func mapVoteError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) &&
+		pgErr.Code == "23505" &&
+		pgErr.ConstraintName == "round_votes_round_id_voter_player_id_key" {
+		return ErrAlreadyVoted
+	}
+	return err
 }
 
 func (s *Store) CountVotesForRound(ctx context.Context, roundID string) (int, error) {
