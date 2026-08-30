@@ -11,15 +11,21 @@ export type CreatedRoom = {
   host: PlayerHandle;
 };
 
-export async function createRoom(page: Page, winnerMode: "leader_only" | "vote_only"): Promise<CreatedRoom> {
+export async function createRoom(
+  page: Page,
+  winnerMode: "leader_only" | "vote_only",
+  options: { playerCount?: number; situationCount?: number } = {},
+): Promise<CreatedRoom> {
+  const playerCount = options.playerCount ?? 4;
+  const situationCount = options.situationCount ?? 5;
   const tagsLoaded = page.waitForResponse((response) => response.url().includes("/api/v1/tags"));
   await page.goto("/create");
   await tagsLoaded;
 
   await page.getByLabel("Имя организатора").fill("Host");
-  await page.getByRole("spinbutton", { name: "Количество игроков", exact: true }).fill("4");
+  await page.getByRole("spinbutton", { name: "Количество игроков", exact: true }).fill(String(playerCount));
   await page.getByText("Настройки игры", { exact: true }).click();
-  await page.getByRole("spinbutton", { name: "Количество ситуаций", exact: true }).fill("5");
+  await page.getByRole("spinbutton", { name: "Количество ситуаций", exact: true }).fill(String(situationCount));
   if (winnerMode === "vote_only") {
     await page.getByRole("button", { name: "Только голосование" }).click();
   }

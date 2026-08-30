@@ -222,14 +222,17 @@ describe("api client", () => {
     vi.useFakeTimers();
     vi.stubGlobal("WebSocket", MockWebSocket);
 
+    const onStatus = vi.fn();
     const unsubscribe = api.subscribeMatchState(
       "ABC",
       { mode: "player", token: "secret-token" },
       vi.fn(),
-      vi.fn(),
+      onStatus,
     );
+    expect(onStatus).toHaveBeenLastCalledWith("connecting");
     expect(MockWebSocket.instances[0].url).not.toContain("playerId=");
     MockWebSocket.instances[0].open();
+    expect(onStatus).toHaveBeenLastCalledWith("open");
     expect(MockWebSocket.instances[0].send).toHaveBeenCalledWith(JSON.stringify({
       type: "subscribe",
       mode: "player",
@@ -237,9 +240,11 @@ describe("api client", () => {
     }));
 
     MockWebSocket.instances[0].serverClose();
+    expect(onStatus).toHaveBeenLastCalledWith("reconnecting");
     vi.advanceTimersByTime(1000);
     expect(MockWebSocket.instances).toHaveLength(2);
     MockWebSocket.instances[1].open();
+    expect(onStatus).toHaveBeenLastCalledWith("open");
     expect(MockWebSocket.instances[1].send).toHaveBeenCalledWith(JSON.stringify({
       type: "subscribe",
       mode: "player",
