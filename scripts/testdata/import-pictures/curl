@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+output_file=""
+method="GET"
+data=""
+url=""
+while (( $# > 0 )); do
+  case "$1" in
+    --output)
+      output_file="$2"
+      shift 2
+      ;;
+    --write-out|--header)
+      shift 2
+      ;;
+    --request)
+      method="$2"
+      shift 2
+      ;;
+    --data)
+      data="$2"
+      shift 2
+      ;;
+    http://*|https://*)
+      url="$1"
+      shift
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
+jq -cn --arg method "$method" --arg url "$url" --arg data "$data" \
+  '{method: $method, url: $url, data: $data}' >> "$FAKE_CURL_LOG"
+
+case "$method:$url" in
+  "GET:"*"/api/v1/admin/situations?"*)
+    printf '%s\n' '{"situations":[]}' > "$output_file"
+    status=200
+    ;;
+  "GET:"*"/api/v1/admin/tags")
+    printf '%s\n' '{"tags":[{"id":"tag-team","slug":"team","label":"Team","appliesTo":"situation","isFilterable":true,"isSafeDefault":false,"requiresExplicitSelection":true,"isActive":true}]}' > "$output_file"
+    status=200
+    ;;
+  "POST:"*"/api/v1/admin/situations")
+    jq -cn --argjson input "$data" \
+      '{situation: {id: "new-situation", text: $input.text, language: $input.language, tagIds: $input.tagIds, tagSlugs: ["team"], isActive: false}}' \
+      > "$output_file"
+    status=201
+    ;;
+  *)
+    printf '%s\n' '{"error":"unexpected fake curl request"}' > "$output_file"
+    status=500
+    ;;
+esac
+
+printf '%s' "$status"

@@ -162,6 +162,24 @@ are added to an existing exact-text situation without removing its other tags or
 changing its active state. Remove the temporary `ADMIN_TOKEN` from the
 deployment after import if scripts no longer need it.
 
+For situations containing dialogue or other embedded line breaks, use JSONL
+instead of the line-based text file and separate manifest:
+
+```bash
+./scripts/import-pictures.sh --dry-run \
+  --situations-jsonl /path/to/situations.jsonl
+```
+
+Each line is one JSON object. Its required `text` string may contain escaped
+`\n` characters; the optional `tagSlugs` array uses the same slug syntax,
+including the `!` explicit-only assertion:
+
+```json
+{"text":"Врач: выпиваете?\nЯ: только по праздникам","tagSlugs":["!private-team"]}
+```
+
+`--situations-file` and `--situations-jsonl` are mutually exclusive.
+
 To preserve full hands for a situation-limited game, every selected meme pool
 needs at least `players × hand size + (players − 1) × (rounds − 1)` unique
 active memes. Every selected situation pool needs at least the round limit.

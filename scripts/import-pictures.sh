@@ -6,12 +6,15 @@ usage() {
 Usage:
   scripts/import-pictures.sh [--dry-run] [--memes-dir DIR]
     [--situations-file FILE] [--situation-tags-file TSV]
+    [--situations-jsonl FILE]
 
 Imports content through the Admin API as inactive drafts. Source files are not
 modified. Images are copied to a temporary directory with extensions matching
 their real MIME type; AVIF files are converted to JPEG with sips or ImageMagick.
 Situation tag manifests contain a physical source line number and comma-separated
 tag slugs. Prefix a slug with ! when it must be configured as explicit-only.
+JSONL sources contain one object per situation with a text string and optional
+tagSlugs array; embedded newlines in text are preserved.
 
 Environment for a real import:
   ADMIN_API_BASE  Backend origin, default http://127.0.0.1:8080
@@ -23,6 +26,7 @@ dry_run=false
 memes_dir=""
 situations_file=""
 situation_tags_file=""
+situations_jsonl=""
 
 while (( $# > 0 )); do
   case "$1" in
@@ -45,6 +49,11 @@ while (( $# > 0 )); do
       situation_tags_file="$2"
       shift 2
       ;;
+    --situations-jsonl)
+      [[ $# -ge 2 ]] || { echo "--situations-jsonl requires a path" >&2; exit 2; }
+      situations_jsonl="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -62,7 +71,7 @@ while (( $# > 0 )); do
   esac
 done
 
-if [[ -z "$memes_dir" && -z "$situations_file" ]]; then
+if [[ -z "$memes_dir" && -z "$situations_file" && -z "$situations_jsonl" ]]; then
   echo "At least one content source is required" >&2
   usage >&2
   exit 2
@@ -81,6 +90,14 @@ if [[ -n "$situation_tags_file" && ! -f "$situation_tags_file" ]]; then
 fi
 if [[ -n "$situation_tags_file" && -z "$situations_file" ]]; then
   echo "--situation-tags-file requires --situations-file" >&2
+  exit 2
+fi
+if [[ -n "$situations_jsonl" && ! -f "$situations_jsonl" ]]; then
+  echo "Situations JSONL file not found: $situations_jsonl" >&2
+  exit 2
+fi
+if [[ -n "$situations_file" && -n "$situations_jsonl" ]]; then
+  echo "--situations-file and --situations-jsonl are mutually exclusive" >&2
   exit 2
 fi
 
@@ -172,6 +189,39 @@ tag_specs_for_line() {
 }
 
 validate_situation_tags_manifest
+
+situation_records="$work_dir/situation-records.jsonl"
+prepare_situation_records() {
+  local text line_number tag_specs
+  : > "$situation_records"
+  if [[ -n "$situations_jsonl" ]]; then
+    if ! jq -c '
+      if type != "object" then error("situation record must be an object")
+      elif (.text | type) != "string" or (.text | test("\\S") | not) then error("situation text must be a non-empty string")
+      elif has("tagSlugs") and (.tagSlugs | type) != "array" then error("tagSlugs must be an array")
+      elif any(.tagSlugs[]?; type != "string" or (test("^!?[a-z0-9][a-z0-9-]*$") | not)) then error("tagSlugs contains an invalid slug")
+      else {text: .text, tagSpecs: ((.tagSlugs // []) | join(","))}
+      end
+    ' "$situations_jsonl" > "$situation_records.tmp"; then
+      echo "Invalid situations JSONL: $situations_jsonl" >&2
+      return 1
+    fi
+    mv "$situation_records.tmp" "$situation_records"
+    return 0
+  fi
+  [[ -n "$situations_file" ]] || return 0
+  line_number=0
+  while IFS= read -r text || [[ -n "$text" ]]; do
+    line_number=$((line_number + 1))
+    text="${text%$'\r'}"
+    [[ -n "${text//[[:space:]]/}" ]] || continue
+    tag_specs="$(tag_specs_for_line "$line_number")"
+    jq -cn --arg text "$text" --arg tag_specs "$tag_specs" \
+      '{text: $text, tagSpecs: $tag_specs}' >> "$situation_records"
+  done < "$situations_file"
+}
+
+prepare_situation_records
 
 extension_for_mime() {
   case "$1" in
@@ -282,7 +332,7 @@ import_situations() {
   local existing_situations="$work_dir/existing-situations.json"
   local tags_response="$work_dir/tags-response.json"
   local response_file="$work_dir/situation-response.json"
-  local status payload text line_number tag_specs tag_ids existing_count existing
+  local status payload record text tag_specs tag_ids existing_count existing
   local current_tag_ids merged_tag_ids situation_id returned_situation
   local requested_tag require_explicit offset batch_count
   local -a requested_tags
@@ -310,7 +360,7 @@ import_situations() {
       offset=$((offset + batch_count))
     done
 
-    if [[ -n "$situation_tags_file" ]]; then
+    if jq -e 'select(.tagSpecs != "")' "$situation_records" >/dev/null; then
       if ! status="$(curl --silent --show-error --output "$tags_response" --write-out '%{http_code}' \
         "$admin_api_base/api/v1/admin/tags" \
         --header "Authorization: Bearer $admin_token")"; then
@@ -325,12 +375,9 @@ import_situations() {
     fi
   fi
 
-  line_number=0
-  while IFS= read -r text || [[ -n "$text" ]]; do
-    line_number=$((line_number + 1))
-    text="${text%$'\r'}"
-    [[ -n "${text//[[:space:]]/}" ]] || continue
-    tag_specs="$(tag_specs_for_line "$line_number")"
+  while IFS= read -r record; do
+    text="$(jq -r '.text' <<< "$record")"
+    tag_specs="$(jq -r '.tagSpecs' <<< "$record")"
     prepared=$((prepared + 1))
     if [[ "$dry_run" == true ]]; then
       if [[ -n "$tag_specs" ]]; then
@@ -441,10 +488,10 @@ import_situations() {
       jq -r '.error // empty' "$response_file" >&2 || true
       failed=$((failed + 1))
     fi
-  done < "$situations_file"
+  done < "$situation_records"
 }
 
-if [[ -n "$situations_file" ]]; then
+if [[ -n "$situations_file" || -n "$situations_jsonl" ]]; then
   import_situations || failed=$((failed + 1))
 fi
 
