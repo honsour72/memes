@@ -66,7 +66,7 @@ button {
 .card {
   width: 100%;
   max-width: 960px;
-  border-radius: 1.5rem;
+  border-radius: 0;
   border: 1px solid var(--border-subtle);
   background: var(--card-bg);
   box-shadow: var(--card-shadow);
@@ -102,7 +102,7 @@ button {
 .btn,
 .btn-outline,
 .btn-secondary {
-  border-radius: 999px;
+  border-radius: 0;
   min-height: var(--control-height);
   padding: 0.6rem 1.4rem;
   font-size: 0.95rem;
@@ -120,8 +120,8 @@ button {
 .btn {
   background: var(--accent);
   color: var(--accent-contrast);
-  border-color: transparent;
-  box-shadow: 0 10px 30px rgba(34, 197, 94, 0.5);
+  border-color: var(--strong-line);
+  box-shadow: none;
 }
 
 .btn-outline {
@@ -135,7 +135,7 @@ button {
   background: var(--secondary-bg);
   color: var(--fg);
   border-color: var(--secondary-border);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  box-shadow: none;
 }
 
 .btn:hover,
@@ -193,7 +193,7 @@ button {
   background: var(--accent-soft);
   color: var(--accent-contrast);
   font-size: 0.75rem;
-  border: 1px solid rgba(34, 197, 94, 0.5);
+  border: 1px solid var(--accent);
 }
 
 .row {
@@ -220,7 +220,7 @@ button {
 
 .field-input,
 .field-select {
-  border-radius: 999px;
+  border-radius: 0;
   border: 1px solid var(--border-subtle);
   background: var(--bg-soft);
   color: var(--fg);
@@ -262,9 +262,9 @@ textarea.field-input {
 }
 
 .pill-active {
-  background: radial-gradient(circle at top left, #22c55e, #16a34a);
-  border-color: transparent;
-  color: var(--accent-contrast);
+  background: var(--accent);
+  border-color: var(--strong-line);
+  color: var(--accent-ink);
 }
 
 .muted {
@@ -279,9 +279,11 @@ textarea.field-input {
 }
 
 .hero-highlight {
-  background: linear-gradient(120deg, #22c55e, #a3e635);
-  -webkit-background-clip: text;
-  color: transparent;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 0.22em;
+  text-underline-offset: 0.06em;
 }
 
 .hero-grid {
@@ -347,14 +349,14 @@ textarea.field-input {
   height: var(--control-height);
   padding: 0 0.25rem;
   border: 1px solid var(--secondary-border);
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--secondary-bg);
   color: var(--fg);
   appearance: textfield;
 }
 
 .counter-input:focus {
-  outline: 2px solid rgba(34, 197, 94, 0.35);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 

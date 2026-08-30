@@ -116,7 +116,7 @@ export const AdminPage: React.FC = () => {
             <h2 className="card-title">Админка</h2>
             <p className="card-subtitle">Вход для управления мемами, ситуациями и тегами.</p>
             <LoginForm onLogin={() => setAuthenticated(true)} />
-            <Link to="/" className="btn-ghost" style={{ marginTop: "1rem", display: "inline-flex" }}>
+            <Link to="/" className="btn-ghost admin-home-link">
               На главную
             </Link>
           </section>
@@ -140,7 +140,7 @@ export const AdminPage: React.FC = () => {
             </div>
           </header>
 
-          <div className="admin-tabs">
+          <div className="admin-tabs" role="tablist" aria-label="Разделы админки">
             {[
               ["overview", "Обзор", null],
               ["memes", "Мемы", summary?.memesTotal],
@@ -151,6 +151,8 @@ export const AdminPage: React.FC = () => {
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={tab === id}
                 className={`pill ${tab === id ? "pill-active" : ""}`}
                 onClick={() => setTab(id as TabId)}
               >
@@ -193,12 +195,12 @@ const LoginForm: React.FC<{ onLogin: () => void }> = ({ onLogin }) => {
   return (
     <form onSubmit={submit} className="admin-login-form">
       <div className="field">
-        <label className="field-label">Логин</label>
-        <input className="field-input" value={username} autoFocus onChange={(e) => setUsername(e.target.value)} />
+        <label className="field-label" htmlFor="admin-username">Логин</label>
+        <input id="admin-username" className="field-input" value={username} autoFocus onChange={(e) => setUsername(e.target.value)} />
       </div>
       <div className="field">
-        <label className="field-label">Пароль</label>
-        <input className="field-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <label className="field-label" htmlFor="admin-password">Пароль</label>
+        <input id="admin-password" className="field-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </div>
       {err && <p className="admin-error">{err}</p>}
       <button type="submit" className="btn" disabled={busy || !username.trim() || !password}>
