@@ -76,6 +76,7 @@ type MatchStateLastRound struct {
 	RoundIndex    int      `json:"roundIndex"`
 	SituationText string   `json:"situationText"`
 	WinnerNames   []string `json:"winnerNames"`
+	IsSkipped     bool     `json:"isSkipped"`
 }
 
 func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, players []store.Player, currentRound *store.Round, submissions []store.Submission, playerID string) MatchState {
@@ -237,10 +238,15 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 	if m.Status == "in_progress" || m.Status == "completed" {
 		lastRound, _ := s.GetLastCompletedRoundResult(ctx, m.ID)
 		if lastRound != nil {
+			winnerNames := lastRound.WinnerNames
+			if winnerNames == nil {
+				winnerNames = []string{}
+			}
 			state.LastRound = &MatchStateLastRound{
 				RoundIndex:    lastRound.RoundIndex,
 				SituationText: lastRound.SituationText,
-				WinnerNames:   lastRound.WinnerNames,
+				WinnerNames:   winnerNames,
+				IsSkipped:     lastRound.IsSkipped,
 			}
 		}
 	}

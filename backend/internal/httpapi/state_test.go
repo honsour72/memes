@@ -3,6 +3,9 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -113,5 +116,79 @@ func TestBuildMatchStateStopsOfferingVoteAfterPlayerVoted(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("vote state was not loaded: %v", err)
+	}
+}
+
+func TestBuildMatchStateMarksSkippedLastRound(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectQuery(`SELECT r.id, r.round_index, si.text,\s+EXISTS`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "round_index", "text", "is_skipped"}).
+			AddRow("round-1", 1, "Skipped situation", true))
+	mock.ExpectQuery(`SELECT p.display_name FROM round_winners`).
+		WithArgs("round-1").
+		WillReturnRows(sqlmock.NewRows([]string{"display_name"}))
+
+	state := buildMatchState(
+		context.Background(),
+		store.New(db),
+		&store.Match{ID: "match-1", Code: "ROOM", Status: "completed", WinnerMode: "leader_only"},
+		nil,
+		nil,
+		nil,
+		"",
+	)
+
+	if state.LastRound == nil || !state.LastRound.IsSkipped {
+		t.Fatalf("lastRound = %#v, want skipped", state.LastRound)
+	}
+	if state.LastRound.WinnerNames == nil || len(state.LastRound.WinnerNames) != 0 {
+		t.Fatalf("winnerNames = %#v, want empty slice", state.LastRound.WinnerNames)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestRoundHistoryMarksSkippedRoundAndKeepsSubmissions(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	expectMatchByCode(mock, "ROOM", "match-1", "host-1", "in_progress")
+	mock.ExpectQuery(`SELECT\s+r.round_index,\s+r.situation_id,\s+si.text,\s+EXISTS`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"round_index", "situation_id", "text", "is_skipped", "submission_id", "player_id", "display_name", "meme_id", "title", "image_url", "is_winner",
+		}).AddRow(1, "situation-1", "Skipped situation", true, "submission-1", "player-1", "Alice", "meme-1", "First", "/first.jpg", false))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/matches/ROOM/rounds/history", nil)
+	w := httptest.NewRecorder()
+	NewAppWithGame(db).Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("round history: got %d body %q, want 200", w.Code, w.Body.String())
+	}
+	var response roundHistoryResponse
+	if err := json.NewDecoder(w.Body).Decode(&response); err != nil {
+		t.Fatalf("decode round history: %v", err)
+	}
+	if len(response.Rounds) != 1 || !response.Rounds[0].IsSkipped {
+		t.Fatalf("round history = %#v, want one skipped round", response.Rounds)
+	}
+	if len(response.Rounds[0].Submissions) != 1 || response.Rounds[0].Submissions[0].PlayerName != "Alice" {
+		t.Fatalf("skipped submissions = %#v, want Alice's preserved submission", response.Rounds[0].Submissions)
+	}
+	if response.Rounds[0].Submissions[0].IsWinner {
+		t.Fatal("skipped submission is marked as winner")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
 	}
 }

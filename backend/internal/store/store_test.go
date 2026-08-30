@@ -184,6 +184,64 @@ func TestAddVoteMapsVoterRoundUniqueViolation(t *testing.T) {
 	}
 }
 
+func TestGetLastCompletedRoundResultIncludesSkippedFlag(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectQuery(`SELECT r.id, r.round_index, si.text,\s+EXISTS`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "round_index", "text", "is_skipped"}).
+			AddRow("round-1", 1, "Situation", true))
+	mock.ExpectQuery(`SELECT p.display_name FROM round_winners`).
+		WithArgs("round-1").
+		WillReturnRows(sqlmock.NewRows([]string{"display_name"}))
+
+	result, err := New(db).GetLastCompletedRoundResult(context.Background(), "match-1")
+	if err != nil {
+		t.Fatalf("GetLastCompletedRoundResult: %v", err)
+	}
+	if result == nil || !result.IsSkipped {
+		t.Fatalf("last round = %#v, want skipped", result)
+	}
+	if result.WinnerNames == nil || len(result.WinnerNames) != 0 {
+		t.Fatalf("skipped winner names = %#v, want empty slice", result.WinnerNames)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestListCompletedRoundResultsIncludesSkippedFlag(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectQuery(`SELECT\s+r.round_index,\s+r.situation_id,\s+si.text,\s+EXISTS`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"round_index", "situation_id", "text", "is_skipped", "submission_id", "player_id", "display_name", "meme_id", "title", "image_url", "is_winner",
+		}).AddRow(1, "situation-1", "Situation", true, nil, nil, nil, nil, nil, nil, false))
+
+	results, err := New(db).ListCompletedRoundResults(context.Background(), "match-1")
+	if err != nil {
+		t.Fatalf("ListCompletedRoundResults: %v", err)
+	}
+	if len(results) != 1 || !results[0].IsSkipped {
+		t.Fatalf("completed rounds = %#v, want one skipped round", results)
+	}
+	if results[0].Submissions == nil || len(results[0].Submissions) != 0 {
+		t.Fatalf("skipped submissions = %#v, want empty slice", results[0].Submissions)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
 func TestCountPlayers(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

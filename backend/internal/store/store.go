@@ -132,6 +132,7 @@ type CompletedRoundResult struct {
 	RoundIndex    int
 	SituationID   string
 	SituationText string
+	IsSkipped     bool
 	Submissions   []CompletedRoundSubmission
 }
 
@@ -1211,12 +1212,17 @@ type LastRoundResult struct {
 	RoundIndex    int
 	SituationText string
 	WinnerNames   []string
+	IsSkipped     bool
 }
 
 // GetLastCompletedRoundResult returns the most recently completed round with winner display names.
 func (s *Store) GetLastCompletedRoundResult(ctx context.Context, matchID string) (*LastRoundResult, error) {
 	row := s.DB.QueryRowContext(ctx, `
-		SELECT r.id, r.round_index, si.text
+		SELECT r.id, r.round_index, si.text,
+			EXISTS (
+				SELECT 1 FROM game_events ge
+				WHERE ge.round_id = r.id AND ge.event_type = 'round_skipped'
+			) AS is_skipped
 		FROM rounds r
 		JOIN situations si ON si.id = r.situation_id
 		WHERE r.match_id = $1 AND r.status = 'completed'
@@ -1224,7 +1230,8 @@ func (s *Store) GetLastCompletedRoundResult(ctx context.Context, matchID string)
 	`, matchID)
 	var roundID, text string
 	var idx int
-	if err := row.Scan(&roundID, &idx, &text); err != nil {
+	var isSkipped bool
+	if err := row.Scan(&roundID, &idx, &text, &isSkipped); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -1239,7 +1246,7 @@ func (s *Store) GetLastCompletedRoundResult(ctx context.Context, matchID string)
 		return nil, err
 	}
 	defer rows.Close()
-	var names []string
+	names := make([]string, 0)
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
@@ -1251,6 +1258,7 @@ func (s *Store) GetLastCompletedRoundResult(ctx context.Context, matchID string)
 		RoundIndex:    idx,
 		SituationText: text,
 		WinnerNames:   names,
+		IsSkipped:     isSkipped,
 	}, rows.Err()
 }
 
@@ -1260,6 +1268,10 @@ func (s *Store) ListCompletedRoundResults(ctx context.Context, matchID string) (
 			r.round_index,
 			r.situation_id,
 			si.text,
+			EXISTS (
+				SELECT 1 FROM game_events ge
+				WHERE ge.round_id = r.id AND ge.event_type = 'round_skipped'
+			) AS is_skipped,
 			rs.id,
 			rs.player_id,
 			p.display_name,
@@ -1286,15 +1298,22 @@ func (s *Store) ListCompletedRoundResults(ctx context.Context, matchID string) (
 	for rows.Next() {
 		var roundIndex int
 		var situationID, situationText string
+		var isSkipped bool
 		var subID, playerID, playerName, memeID, imageURL sql.NullString
 		var title sql.NullString
 		var isWinner bool
-		if err := rows.Scan(&roundIndex, &situationID, &situationText, &subID, &playerID, &playerName, &memeID, &title, &imageURL, &isWinner); err != nil {
+		if err := rows.Scan(&roundIndex, &situationID, &situationText, &isSkipped, &subID, &playerID, &playerName, &memeID, &title, &imageURL, &isWinner); err != nil {
 			return nil, err
 		}
 		idx, ok := roundByIndex[roundIndex]
 		if !ok {
-			out = append(out, CompletedRoundResult{RoundIndex: roundIndex, SituationID: situationID, SituationText: situationText})
+			out = append(out, CompletedRoundResult{
+				RoundIndex:    roundIndex,
+				SituationID:   situationID,
+				SituationText: situationText,
+				IsSkipped:     isSkipped,
+				Submissions:   make([]CompletedRoundSubmission, 0),
+			})
 			idx = len(out) - 1
 			roundByIndex[roundIndex] = idx
 		}

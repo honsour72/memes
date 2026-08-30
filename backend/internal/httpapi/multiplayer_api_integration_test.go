@@ -207,6 +207,57 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 	}
 }
 
+func TestMultiplayerAPISkipRoundPreservesPartialSubmissionWithoutWinner(t *testing.T) {
+	db := openMultiplayerIntegrationDB(t, "multiplayer_skip_api_test")
+	seedMultiplayerContent(t, db)
+	if _, err := db.Exec(`INSERT INTO situations (text) VALUES ('Second integration situation')`); err != nil {
+		t.Fatalf("seed second situation: %v", err)
+	}
+
+	server := httptest.NewServer(NewAppWithGame(db).Handler())
+	t.Cleanup(server.Close)
+
+	host, participants, code := createFullMatchWithSituationLimit(t, server.Client(), server.URL, "leader_only", 2)
+	matchURL := server.URL + apiV1Prefix + "/matches/" + code
+	doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, matchURL+"/start", host.Token, nil, http.StatusOK, nil)
+
+	aliceBefore := fetchMultiplayerState(t, server.Client(), matchURL, participants[0].Token)
+	if aliceBefore.CurrentRound == nil || len(aliceBefore.MyHand) != 3 {
+		t.Fatalf("Alice before skip = %#v", aliceBefore)
+	}
+	playedMemeID := aliceBefore.MyHand[0].ID
+	doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, matchURL+"/rounds/current/submit", participants[0].Token, map[string]string{
+		"memeId": playedMemeID,
+	}, http.StatusOK, nil)
+	doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, matchURL+"/rounds/current/skip", host.Token, nil, http.StatusOK, nil)
+
+	after := fetchMultiplayerState(t, server.Client(), matchURL, host.Token)
+	if after.CurrentRound == nil || after.CurrentRound.RoundIndex != 2 {
+		t.Fatalf("round after skip = %#v, want round 2", after.CurrentRound)
+	}
+	if after.LastRound == nil || !after.LastRound.IsSkipped || len(after.LastRound.WinnerNames) != 0 {
+		t.Fatalf("lastRound after skip = %#v", after.LastRound)
+	}
+	for _, player := range after.Players {
+		if player.Score != 0 {
+			t.Fatalf("player %q score after skip = %d, want 0", player.DisplayName, player.Score)
+		}
+	}
+
+	var history roundHistoryResponse
+	doMultiplayerAPIRequest(t, server.Client(), http.MethodGet, matchURL+"/rounds/history", "", nil, http.StatusOK, &history)
+	if len(history.Rounds) != 1 || !history.Rounds[0].IsSkipped {
+		t.Fatalf("skip history = %#v, want one skipped round", history.Rounds)
+	}
+	if len(history.Rounds[0].Submissions) != 1 {
+		t.Fatalf("skipped submissions = %#v, want one", history.Rounds[0].Submissions)
+	}
+	submission := history.Rounds[0].Submissions[0]
+	if submission.PlayerID != participants[0].ID || submission.PlayerName != participants[0].Name || submission.Meme.ID != playedMemeID || submission.IsWinner {
+		t.Fatalf("preserved skipped submission = %#v", submission)
+	}
+}
+
 func assertNamedSubmission(t *testing.T, submissions []MatchStateSubmission, player multiplayerTestPlayer, memeID string) {
 	t.Helper()
 	for _, submission := range submissions {
@@ -281,8 +332,11 @@ func seedMultiplayerContent(t *testing.T, db *sql.DB) {
 }
 
 func createFullMatch(t *testing.T, client *http.Client, serverURL, winnerMode string) (multiplayerTestPlayer, []multiplayerTestPlayer, string) {
+	return createFullMatchWithSituationLimit(t, client, serverURL, winnerMode, 1)
+}
+
+func createFullMatchWithSituationLimit(t *testing.T, client *http.Client, serverURL, winnerMode string, limit int) (multiplayerTestPlayer, []multiplayerTestPlayer, string) {
 	t.Helper()
-	limit := 1
 	var created playerSessionResponse
 	doMultiplayerAPIRequest(t, client, http.MethodPost, serverURL+apiV1Prefix+"/matches", "", createMatchRequest{
 		DisplayName:      "Host",

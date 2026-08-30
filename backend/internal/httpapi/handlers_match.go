@@ -426,6 +426,7 @@ type roundHistoryItem struct {
 	RoundIndex    int                      `json:"roundIndex"`
 	SituationID   string                   `json:"situationId"`
 	SituationText string                   `json:"situationText"`
+	IsSkipped     bool                     `json:"isSkipped"`
 	Submissions   []roundHistorySubmission `json:"submissions"`
 }
 
@@ -514,6 +515,7 @@ func (a *AppWithGame) handleRoundHistory(w http.ResponseWriter, r *http.Request,
 			RoundIndex:    round.RoundIndex,
 			SituationID:   round.SituationID,
 			SituationText: round.SituationText,
+			IsSkipped:     round.IsSkipped,
 			Submissions:   make([]roundHistorySubmission, 0, len(round.Submissions)),
 		}
 		for _, sub := range round.Submissions {
