@@ -1,0 +1,49 @@
+# Requires Docker Compose 2.24.4+ for the !override tag.
+services:
+  db:
+    environment:
+      POSTGRES_USER: memes-e2e
+      POSTGRES_PASSWORD: memes-e2e
+      POSTGRES_DB: memes_e2e
+    ports: !override
+      - "127.0.0.1:16404:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U memes-e2e -d memes_e2e"]
+
+  backend:
+    environment:
+      DATABASE_URL: postgres://memes-e2e:memes-e2e@db:5432/memes_e2e?sslmode=disable
+      ADMIN_TOKEN: ""
+      ADMIN_USERNAME: ""
+      ADMIN_PASSWORD: ""
+      ADMIN_SESSION_SECRET: ""
+      TRUST_PROXY_HEADERS: "true"
+      ALLOWED_ORIGINS: http://127.0.0.1:18081
+    ports: !override
+      - "127.0.0.1:18080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  frontend:
+    build:
+      args:
+        VITE_API_BASE: ""
+        VITE_HOST_IP: ""
+        VITE_API_PORT: ""
+        VITE_PUBLIC_ORIGIN: http://127.0.0.1:18081
+    ports: !override
+      - "127.0.0.1:18081:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+volumes:
+  memes-pgdata:
+    name: memes_e2e_pgdata
+  memes-uploads:
+    name: memes_e2e_uploads
