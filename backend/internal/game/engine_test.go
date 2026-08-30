@@ -98,7 +98,7 @@ func TestStartMatchNotEnoughMemesDoesNotMarkMatchInProgress(t *testing.T) {
 	}
 }
 
-func TestSubmitMemeRemovesSubmittedCardFromHand(t *testing.T) {
+func TestSubmitMemeCommitsSubmissionHandAndEventAtomically(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
@@ -121,20 +121,20 @@ func TestSubmitMemeRemovesSubmittedCardFromHand(t *testing.T) {
 	mock.ExpectQuery(`SELECT DISTINCT rs.meme_id\s+FROM round_submissions rs\s+JOIN rounds r ON r.id = rs.round_id\s+WHERE r.match_id = \$1`).
 		WithArgs("match-1").
 		WillReturnRows(sqlmock.NewRows([]string{"meme_id"}))
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT status FROM rounds WHERE id = \$1 AND match_id = \$2 FOR UPDATE`).
+		WithArgs("round-1", "match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("waiting_for_submissions"))
 	mock.ExpectExec(`INSERT INTO round_submissions \(round_id, player_id, meme_id\) VALUES \(\$1, \$2, \$3\)`).
 		WithArgs("round-1", "player-1", "meme-2").
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectQuery(`SELECT id, match_id, display_name, join_order, score, is_active, COALESCE\(current_hand_meme_ids, '\{\}'\), created_at\s+FROM players WHERE id = \$1`).
-		WithArgs("player-1").
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
-		}).AddRow("player-1", "match-1", "Alice", 1, 0, true, "{meme-1,meme-2,meme-3}", time.Now()))
-	mock.ExpectExec(`UPDATE players SET current_hand_meme_ids = \$1 WHERE id = \$2`).
-		WithArgs(`{"meme-1","meme-3"}`, "player-1").
+	mock.ExpectExec(`UPDATE players\s+SET current_hand_meme_ids = array_remove`).
+		WithArgs("meme-2", "player-1", "match-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO game_events \(match_id, round_id, player_id, event_type, payload\)`).
 		WithArgs("match-1", "round-1", "player-1", "meme_submitted", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
 
 	if err := engine.SubmitMeme(ctx, "round-1", "player-1", "meme-2"); err != nil {
 		t.Fatalf("SubmitMeme: %v", err)
@@ -160,8 +160,8 @@ func TestSubmitMemeRejectsNonSubmissionRound(t *testing.T) {
 			"id", "match_id", "round_index", "leader_player_id", "situation_id", "status", "started_at", "ended_at", "winner_mode_override", "created_at", "text",
 		}).AddRow("round-1", "match-1", 1, "leader-1", "situation-1", "waiting_for_decision", time.Now(), nil, nil, time.Now(), "A situation"))
 
-	if err := engine.SubmitMeme(ctx, "round-1", "player-1", "meme-2"); err != nil {
-		t.Fatalf("SubmitMeme returns nil for non-submission rounds by current contract, got %v", err)
+	if err := engine.SubmitMeme(ctx, "round-1", "player-1", "meme-2"); !errors.Is(err, store.ErrRoundNotActive) {
+		t.Fatalf("SubmitMeme error = %v, want ErrRoundNotActive", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("expectations: %v", err)

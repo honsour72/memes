@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lib/pq"
 )
 
@@ -22,6 +23,9 @@ var (
 	ErrMatchNotJoinable = errors.New("match is not waiting for players")
 	ErrMatchFull        = errors.New("match is full")
 	ErrInvalidVote      = errors.New("vote target must be another player's submission in the same round")
+	ErrAlreadySubmitted = errors.New("player already submitted in this round")
+	ErrRoundNotActive   = errors.New("round is not accepting submissions")
+	ErrMemeNotInHand    = errors.New("meme is not in player's hand")
 )
 
 func New(db *sql.DB) *Store {
@@ -872,10 +876,80 @@ func (s *Store) UpdateRoundStatus(ctx context.Context, roundID, status string) e
 	return err
 }
 
-func (s *Store) AddSubmission(ctx context.Context, roundID, playerID, memeID string) error {
-	_, err := s.DB.ExecContext(ctx, `
+func (s *Store) AddSubmission(ctx context.Context, matchID, roundID, playerID, memeID string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var status string
+	if err := tx.QueryRowContext(ctx, `
+		SELECT status FROM rounds WHERE id = $1 AND match_id = $2 FOR UPDATE
+	`, roundID, matchID).Scan(&status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrRoundNotActive
+		}
+		return err
+	}
+	if status != "waiting_for_submissions" {
+		return ErrRoundNotActive
+	}
+
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO round_submissions (round_id, player_id, meme_id) VALUES ($1, $2, $3)
-	`, roundID, playerID, memeID)
+	`, roundID, playerID, memeID); err != nil {
+		return mapSubmissionError(err)
+	}
+
+	result, err := tx.ExecContext(ctx, `
+		UPDATE players
+		SET current_hand_meme_ids = array_remove(current_hand_meme_ids, $1::uuid)
+		WHERE id = $2
+		  AND match_id = $3
+		  AND is_active = TRUE
+		  AND $1::uuid = ANY(current_hand_meme_ids)
+	`, memeID, playerID, matchID)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return ErrMemeNotInHand
+	}
+
+	if err := insertGameEventTx(ctx, tx, matchID, roundID, playerID, "meme_submitted", map[string]string{"meme_id": memeID}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func mapSubmissionError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) &&
+		pgErr.Code == "23505" &&
+		pgErr.ConstraintName == "round_submissions_round_id_player_id_key" {
+		return ErrAlreadySubmitted
+	}
+	return err
+}
+
+func insertGameEventTx(ctx context.Context, tx *sql.Tx, matchID, roundID, playerID, eventType string, payload interface{}) error {
+	var b []byte
+	if payload != nil {
+		var err error
+		b, err = json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO game_events (match_id, round_id, player_id, event_type, payload)
+		VALUES ($1, $2, $3, $4, $5)
+	`, nilIfEmpty(matchID), nilIfEmpty(roundID), nilIfEmpty(playerID), eventType, b)
 	return err
 }
 

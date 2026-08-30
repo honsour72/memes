@@ -57,10 +57,20 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 					t.Fatalf("player %q hand size = %d, want 3", participants[i].Name, len(state.MyHand))
 				}
 				playedMemeID := state.MyHand[0].ID
+				rejectedMemeID := state.MyHand[1].ID
 				doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, matchURL+"/rounds/current/submit", participants[i].Token, map[string]string{
 					"memeId": playedMemeID,
 				}, http.StatusOK, nil)
 				submittedMemeIDs[participants[i].ID] = playedMemeID
+				if i == 0 {
+					var conflict errorResponse
+					doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, matchURL+"/rounds/current/submit", participants[i].Token, map[string]string{
+						"memeId": rejectedMemeID,
+					}, http.StatusConflict, &conflict)
+					if conflict.Code != "already_submitted" {
+						t.Fatalf("second submit code for %q = %q, want already_submitted", participants[i].Name, conflict.Code)
+					}
+				}
 
 				publicState := fetchMultiplayerState(t, server.Client(), matchURL, "")
 				if publicState.CurrentRound == nil {
@@ -84,10 +94,17 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 				if len(personalState.MyHand) != 2 {
 					t.Fatalf("player %q remaining hand size = %d, want 2", participants[i].Name, len(personalState.MyHand))
 				}
+				rejectedMemeStillInHand := false
 				for _, meme := range personalState.MyHand {
 					if meme.ID == playedMemeID {
 						t.Fatalf("player %q still has submitted meme %q in hand", participants[i].Name, playedMemeID)
 					}
+					if meme.ID == rejectedMemeID {
+						rejectedMemeStillInHand = true
+					}
+				}
+				if i == 0 && !rejectedMemeStillInHand {
+					t.Fatalf("player %q lost rejected meme %q", participants[i].Name, rejectedMemeID)
 				}
 			}
 

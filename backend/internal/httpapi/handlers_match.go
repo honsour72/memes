@@ -243,6 +243,10 @@ func (a *AppWithGame) handleSubmitMeme(w http.ResponseWriter, r *http.Request, c
 	if err := a.Engine.SubmitMeme(ctx, round.ID, playerID, req.MemeID); err != nil {
 		slog.ErrorContext(ctx, "submit meme", "err", err)
 		switch {
+		case errors.Is(err, store.ErrAlreadySubmitted):
+			writeErrorWithCode(w, http.StatusConflict, "Мем уже отправлен", "already_submitted")
+		case errors.Is(err, store.ErrRoundNotActive):
+			writeErrorWithCode(w, http.StatusConflict, "Раунд уже завершён", "round_not_active")
 		case errors.Is(err, game.ErrMemeNotInHand):
 			writeError(w, http.StatusBadRequest, "meme is not in player's hand")
 		case errors.Is(err, game.ErrMemeAlreadyPlayed):

@@ -8,7 +8,67 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+func TestAddSubmissionMapsPlayerRoundUniqueViolation(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT status FROM rounds WHERE id = \$1 AND match_id = \$2 FOR UPDATE`).
+		WithArgs("round-1", "match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("waiting_for_submissions"))
+	mock.ExpectExec(`INSERT INTO round_submissions \(round_id, player_id, meme_id\) VALUES \(\$1, \$2, \$3\)`).
+		WithArgs("round-1", "player-1", "meme-1").
+		WillReturnError(&pgconn.PgError{
+			Code:           "23505",
+			ConstraintName: "round_submissions_round_id_player_id_key",
+		})
+	mock.ExpectRollback()
+
+	err = New(db).AddSubmission(context.Background(), "match-1", "round-1", "player-1", "meme-1")
+	if !errors.Is(err, ErrAlreadySubmitted) {
+		t.Fatalf("AddSubmission error = %v, want ErrAlreadySubmitted", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestAddSubmissionRollsBackWhenEventInsertFails(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT status FROM rounds WHERE id = \$1 AND match_id = \$2 FOR UPDATE`).
+		WithArgs("round-1", "match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("waiting_for_submissions"))
+	mock.ExpectExec(`INSERT INTO round_submissions \(round_id, player_id, meme_id\) VALUES \(\$1, \$2, \$3\)`).
+		WithArgs("round-1", "player-1", "meme-1").
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`UPDATE players\s+SET current_hand_meme_ids = array_remove`).
+		WithArgs("meme-1", "player-1", "match-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO game_events \(match_id, round_id, player_id, event_type, payload\)`).
+		WithArgs("match-1", "round-1", "player-1", "meme_submitted", sqlmock.AnyArg()).
+		WillReturnError(errors.New("event insert failed"))
+	mock.ExpectRollback()
+
+	err = New(db).AddSubmission(context.Background(), "match-1", "round-1", "player-1", "meme-1")
+	if err == nil || err.Error() != "event insert failed" {
+		t.Fatalf("AddSubmission error = %v, want event failure", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
 
 func TestCountPlayers(t *testing.T) {
 	db, mock, err := sqlmock.New()

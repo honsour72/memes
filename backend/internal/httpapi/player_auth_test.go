@@ -15,6 +15,7 @@ import (
 	"memes-backend/internal/store"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestBearerToken(t *testing.T) {
@@ -461,6 +462,60 @@ func TestVoteReturnsInvalidTargetCodeForOwnSubmission(t *testing.T) {
 	}
 	if resp.Code != "invalid_vote_target" {
 		t.Fatalf("invalid vote target code: got %q, want invalid_vote_target", resp.Code)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestSubmitReturnsAlreadySubmittedConflictCode(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	raw, hash := mustPlayerSession(t)
+	expectMatchByCode(mock, "ROOM", "match-1", "host-1", "in_progress")
+	expectPlayerByToken(mock, hash, "player-1", "match-1", true)
+	expectCurrentRound(mock, "match-1", "leader-2", "waiting_for_submissions")
+	expectRoundByID(mock, "round-1", "match-1", "leader-2", "waiting_for_submissions")
+	mock.ExpectQuery(`FROM players WHERE id = \$1`).
+		WithArgs("player-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "match_id", "display_name", "join_order", "score", "is_active", "current_hand_meme_ids", "created_at",
+		}).AddRow("player-1", "match-1", "Alice", 2, 0, true, "{meme-1,meme-2}", time.Now()))
+	mock.ExpectQuery(`SELECT DISTINCT rs.meme_id`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"meme_id"}))
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT status FROM rounds WHERE id = \$1 AND match_id = \$2 FOR UPDATE`).
+		WithArgs("round-1", "match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("waiting_for_submissions"))
+	mock.ExpectExec(`INSERT INTO round_submissions`).
+		WithArgs("round-1", "player-1", "meme-2").
+		WillReturnError(&pgconn.PgError{
+			Code:           "23505",
+			ConstraintName: "round_submissions_round_id_player_id_key",
+		})
+	mock.ExpectRollback()
+
+	app := NewAppWithGame(db)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/ROOM/rounds/current/submit", bytes.NewBufferString(`{"memeId":"meme-2"}`))
+	req.Header.Set("Authorization", "Bearer "+raw)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("submit conflict: got %d body %q, want 409", w.Code, w.Body.String())
+	}
+	var resp errorResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode submit conflict: %v", err)
+	}
+	if resp.Code != "already_submitted" {
+		t.Fatalf("submit conflict code = %q, want already_submitted", resp.Code)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("expectations: %v", err)
