@@ -53,6 +53,13 @@ func (a *AppWithGame) SetTrustProxyHeaders(trust bool) *AppWithGame {
 	return a
 }
 
+func (a *AppWithGame) SetAllowedOrigins(csv string) *AppWithGame {
+	if a != nil && a.App != nil {
+		a.OriginPolicy = NewOriginPolicy(csv)
+	}
+	return a
+}
+
 // WithAdmin attaches admin routes + file storage. Browser auth uses
 // username/password with a signed cookie; bearer token remains available for
 // trusted scripts/bot callbacks.
@@ -622,7 +629,7 @@ func (a *AppWithGame) Handler() http.Handler {
 	mux.HandleFunc("/static/placeholder/", a.handlePlaceholder)
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
 	mux.HandleFunc(apiV1Prefix+"/ws/match/", a.handleWebSocket)
-	return withCORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return a.withCORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &metricsRecorder{ResponseWriter: w, status: http.StatusOK}
 		mux.ServeHTTP(rec, r)

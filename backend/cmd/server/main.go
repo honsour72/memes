@@ -80,6 +80,7 @@ func main() {
 
 	app := httpapi.NewAppWithGame(db)
 	app.SetTrustProxyHeaders(os.Getenv("TRUST_PROXY_HEADERS") == "true")
+	app.SetAllowedOrigins(os.Getenv("ALLOWED_ORIGINS"))
 	expiredMatchTTL := getDurationEnv("UNFINISHED_MATCH_TTL", 24*time.Hour)
 	runExpiredMatchCleanup(context.Background(), app, expiredMatchTTL)
 	if app.Metrics != nil {

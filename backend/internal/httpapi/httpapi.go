@@ -20,6 +20,7 @@ type App struct {
 	RoomProbeLimiter  *failureLimiter
 	JoinLimiter       *attemptLimiter
 	TrustProxyHeaders bool
+	OriginPolicy      OriginPolicy
 }
 
 const apiV1Prefix = "/api/v1"
@@ -29,6 +30,7 @@ func NewApp(db *sql.DB) *App {
 		Store:            store.New(db),
 		RoomProbeLimiter: newFailureLimiter(30, time.Minute, 15*time.Minute, time.Now),
 		JoinLimiter:      newAttemptLimiter(30, time.Minute, time.Now),
+		OriginPolicy:     NewOriginPolicy(""),
 	}
 }
 
@@ -378,9 +380,13 @@ func writeErrorWithCode(w http.ResponseWriter, status int, msg, code string) {
 	writeJSON(w, status, resp)
 }
 
-func withCORS(next http.Handler) http.Handler {
+func (a *AppWithGame) withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := r.Header.Get("Origin")
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin != "" && !a.OriginPolicy.Allows(r, a.TrustProxyHeaders) {
+			http.Error(w, "origin not allowed", http.StatusForbidden)
+			return
+		}
 		if origin != "" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
@@ -390,10 +396,8 @@ func withCORS(next http.Handler) http.Handler {
 		}
 
 		if r.Method == http.MethodOptions {
-			if r.Header.Get("Access-Control-Request-Method") != "" {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
 
 		next.ServeHTTP(w, r)

@@ -104,10 +104,6 @@ func (h *MatchHub) BroadcastToMatch(code string, stateBuilder func(playerID stri
 	}
 }
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
-}
-
 type wsSubscribeRequest struct {
 	Type  string `json:"type"`
 	Mode  string `json:"mode"`
@@ -175,6 +171,11 @@ func (a *AppWithGame) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	upgrader := websocket.Upgrader{
+		CheckOrigin: func(request *http.Request) bool {
+			return a.OriginPolicy.Allows(request, a.TrustProxyHeaders)
+		},
+	}
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
