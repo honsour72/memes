@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api/client";
 import * as admin from "../../api/admin";
+import { getGuestDisplayName } from "../../auth/guestName";
 import { getStoredPlayerSession } from "../../auth/playerSession";
 import { CreateMatchPage } from "./CreateMatchPage";
 
@@ -71,12 +72,36 @@ describe("CreateMatchPage", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.change(await screen.findByLabelText("Имя организатора"), { target: { value: "Alice" } });
+    fireEvent.change(await screen.findByLabelText("Имя организатора"), { target: { value: "  Alice  " } });
     fireEvent.click(screen.getByRole("button", { name: "Создать игру" }));
 
     await waitFor(() => expect(api.createMatch).toHaveBeenCalledWith(expect.objectContaining({ displayName: "Alice" })));
     expect(getStoredPlayerSession("ABC12345")).toEqual({ playerId: "host-1", token: "host-token" });
+    expect(getGuestDisplayName()).toBe("Alice");
     expect((await screen.findByTestId("location")).textContent).toBe("/match/ABC12345/lobby");
+  });
+
+  it("prefills the organizer name and keeps it required", async () => {
+    localStorage.setItem("meme-game-display-name", "Saved name");
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/create"]}>
+        <CreateMatchPage />
+      </MemoryRouter>,
+    );
+
+    expect((await screen.findByLabelText("Имя организатора") as HTMLInputElement).value).toBe("Saved name");
+    unmount();
+
+    localStorage.removeItem("meme-game-display-name");
+    const { container } = render(
+      <MemoryRouter initialEntries={["/create"]}>
+        <CreateMatchPage />
+      </MemoryRouter>,
+    );
+    fireEvent.submit(container.querySelector("form")!);
+
+    expect(await screen.findByText("Введите имя организатора")).toBeTruthy();
+    expect(api.createMatch).not.toHaveBeenCalled();
   });
 
   it("falls back to unfiltered situations on a fresh database without tags", async () => {

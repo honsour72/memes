@@ -1,24 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { QRCodeSVG } from "qrcode.react";
 import * as api from "../../api/client";
 import * as admin from "../../api/admin";
-import { getPublicOrigin } from "../../api/client";
+import { getGuestDisplayName, setGuestDisplayName } from "../../auth/guestName";
 import { setStoredPlayerSession } from "../../auth/playerSession";
 import { ThemeToggleButton } from "../components/UtilityButtons";
 
 type WinnerMode = "leader_only" | "vote_only";
 type SituationTagMode = "only_selected" | "selected_plus_all" | "any";
-
-type CreatedMatchSettings = {
-  players: number;
-  cards: number;
-  limitLabel: string;
-  winnerModeLabel: string;
-  situationModeLabel: string;
-  memeTagLabels: string[];
-  situationTagLabels: string[];
-};
 
 type CounterInputProps = {
   value: number;
@@ -74,19 +63,15 @@ const CounterInput: React.FC<CounterInputProps> = ({ value, min, max, ariaLabel,
 };
 
 export const CreateMatchPage: React.FC = () => {
-	const [displayName, setDisplayName] = useState("");
+  const [displayName, setDisplayName] = useState(getGuestDisplayName);
   const [players, setPlayers] = useState(6);
   const [cards, setCards] = useState(6);
   const [usePlaytime, setUsePlaytime] = useState(false);
   const [situations, setSituations] = useState(15);
   const [playtimeMinutes, setPlaytimeMinutes] = useState(20);
   const [winnerMode, setWinnerMode] = useState<WinnerMode>("leader_only");
-  const [showAdditional, setShowAdditional] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [inviteCode, setInviteCode] = useState<string | null>(null);
-  const [inviteCopied, setInviteCopied] = useState(false);
-  const [createdSettings, setCreatedSettings] = useState<CreatedMatchSettings | null>(null);
   const [tags, setTags] = useState<admin.Tag[]>([]);
   const [memeTagIds, setMemeTagIds] = useState<string[]>([]);
   const [situationTagIds, setSituationTagIds] = useState<string[]>([]);
@@ -157,26 +142,21 @@ export const CreateMatchPage: React.FC = () => {
     selected_plus_all: "Выбранные по тегам + все",
     any: "Любые ситуации",
   };
-  const createdInviteUrl = inviteCode ? `${getPublicOrigin()}/match/${inviteCode}` : "";
-
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setInviteCode(null);
-    setInviteCopied(false);
-    setCreatedSettings(null);
     setCreating(true);
 
     try {
-	  const organizerName = displayName.trim();
-	  if (!organizerName) {
-	    throw new Error("Введите имя организатора");
-	  }
+      const organizerName = displayName.trim();
+      if (!organizerName) {
+        throw new Error("Введите имя организатора");
+      }
       if (situationTagMode === "only_selected" && situationTagIds.length === 0) {
         throw new Error("Выберите хотя бы один тег ситуации или смените режим ситуаций");
       }
-      const body: any = {
-		displayName: organizerName,
+      const body: Parameters<typeof api.createMatch>[0] = {
+        displayName: organizerName,
         maxPlayers: players,
         cardHandSize: cards,
         limitType: usePlaytime ? "playtime" : "situations",
@@ -193,11 +173,12 @@ export const CreateMatchPage: React.FC = () => {
       }
 
       const data = await api.createMatch(body);
-	  setStoredPlayerSession(data.match.code, {
-		playerId: data.player.id,
-		token: data.playerToken,
+      setGuestDisplayName(organizerName);
+      setStoredPlayerSession(data.match.code, {
+        playerId: data.player.id,
+        token: data.playerToken,
       });
-	  navigate(`/match/${data.match.code}/lobby`, { replace: true });
+      navigate(`/match/${data.match.code}/lobby`, { replace: true });
     } catch (err: any) {
       setError(err?.message ?? "Не удалось создать игру");
     } finally {
@@ -221,141 +202,14 @@ export const CreateMatchPage: React.FC = () => {
     setPlaytimeMinutes(Math.min(60, Math.max(3, n)));
   };
 
-  const copyInviteUrl = async () => {
-    if (!createdInviteUrl) return;
-    let copied = false;
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(createdInviteUrl);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied) {
-      try {
-        const input = document.createElement("textarea");
-        input.value = createdInviteUrl;
-        input.style.position = "fixed";
-        input.style.left = "-9999px";
-        document.body.appendChild(input);
-        input.focus();
-        input.select();
-        document.execCommand("copy");
-        input.remove();
-        copied = true;
-      } catch {
-        copied = false;
-      }
-    }
-
-    if (copied) {
-      setInviteCopied(true);
-      setTimeout(() => setInviteCopied(false), 1800);
-    } else {
-      setInviteCopied(false);
-    }
-  };
-
-  if (inviteCode && createdSettings) {
-    return (
-      <div className="app-shell animate-fade-in">
-        <main className="app-main animate-fade-in-up animate-slow">
-          <section className="card">
-            <header className="card-header">
-              <div>
-                <h2 className="card-title">Игра создана</h2>
-                <button
-                  type="button"
-                  className="invite-copy-link"
-                  onClick={copyInviteUrl}
-                  title="Скопировать ссылку"
-                >
-                  {inviteCopied ? "Ссылка скопирована" : createdInviteUrl}
-                </button>
-              </div>
-              <div className="card-actions">
-                <Link to="/" className="btn-ghost">
-                  ← На главную
-                </Link>
-                <ThemeToggleButton />
-              </div>
-            </header>
-
-            <div className="created-match-layout">
-              <div className="readonly-settings">
-                <div className="readonly-setting-row">
-                  <span className="field-label">Игроков</span>
-                  <strong>{createdSettings.players}</strong>
-                </div>
-                <div className="readonly-setting-row">
-                  <span className="field-label">Продолжительность</span>
-                  <strong>{createdSettings.limitLabel}</strong>
-                </div>
-                <div className="readonly-setting-row">
-                  <span className="field-label">Победителя выбирает</span>
-                  <strong>{createdSettings.winnerModeLabel}</strong>
-                </div>
-                <div className="readonly-setting-row">
-                  <span className="field-label">Мемов на руке</span>
-                  <strong>{createdSettings.cards}</strong>
-                </div>
-                <div className="readonly-setting-row readonly-settings-wide">
-                  <span className="field-label">Режим ситуаций</span>
-                  <strong>{createdSettings.situationModeLabel}</strong>
-                  {createdSettings.situationModeLabel !== situationModeLabels.any && (
-                    <div className="pill-row">
-                      {createdSettings.situationTagLabels.length > 0
-                        ? createdSettings.situationTagLabels.map((label) => <span key={label} className="pill">{label}</span>)
-                        : <span className="muted">Теги не выбраны</span>}
-                    </div>
-                  )}
-                </div>
-                <div className="readonly-setting-row readonly-settings-wide">
-                  <span className="field-label">Теги мемов</span>
-                  <div className="pill-row">
-                    {createdSettings.memeTagLabels.length > 0
-                      ? createdSettings.memeTagLabels.map((label) => <span key={label} className="pill">{label}</span>)
-                      : <span className="muted">Без фильтра</span>}
-                  </div>
-                </div>
-              </div>
-              <div className="qr-card created-match-qr" aria-label="QR-код для входа">
-                <div className="qr-card-badge">Подключиться</div>
-                <QRCodeSVG value={createdInviteUrl} size={220} level="M" includeMargin />
-              </div>
-            </div>
-
-            <div className="created-match-actions">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => navigate(`/match/${inviteCode}`)}
-              >
-                Зайти с этого устройства
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => navigate(`/match/${inviteCode}/table`)}
-              >
-                Сделать это устройство таблицей
-              </button>
-            </div>
-          </section>
-        </main>
-      </div>
-    );
-  }
-
   return (
-    <div className="app-shell animate-fade-in">
+    <div className="app-shell create-page animate-fade-in">
       <main className="app-main animate-fade-in-up animate-slow">
-        <section className="card">
+        <section className="card create-card">
           <header className="card-header">
             <div>
-              <h2 className="card-title">Новая игра</h2>
+              <p className="play-kicker">Новая комната</p>
+              <h1 className="card-title">Создать игру</h1>
             </div>
             <div className="card-actions">
               <Link to="/" className="btn-ghost">
@@ -365,62 +219,59 @@ export const CreateMatchPage: React.FC = () => {
             </div>
           </header>
 
-          <form onSubmit={handleCreate}>
-			<div className="field">
-			  <label className="field-label" htmlFor="organizer-name">Имя организатора</label>
-			  <input
-				id="organizer-name"
-				type="text"
-				className="field-input"
-				value={displayName}
-				onChange={(event) => setDisplayName(event.currentTarget.value)}
-				maxLength={50}
-				required
-				autoComplete="nickname"
-			  />
-			</div>
-            <div className="create-primary-controls">
-              <button
-                type="button"
-                className="btn-secondary counter-button"
-                onClick={() => setPlayersClamped(players - 1)}
-                disabled={players <= 2}
-              >
-                −
-              </button>
-              <CounterInput
-                value={players}
-                min={2}
-                max={10}
-                ariaLabel="Количество игроков"
-                onChange={setPlayersClamped}
+          <form className="create-form" onSubmit={handleCreate} noValidate>
+            <div className="field create-name-field">
+              <label className="field-label" htmlFor="organizer-name">Имя организатора</label>
+              <input
+                id="organizer-name"
+                type="text"
+                className="field-input"
+                value={displayName}
+                onChange={(event) => setDisplayName(event.currentTarget.value)}
+                maxLength={50}
+                required
+                autoComplete="nickname"
               />
-              <button
-                type="button"
-                className="btn-secondary counter-button"
-                onClick={() => setPlayersClamped(players + 1)}
-                disabled={players >= 10}
-              >
-                +
-              </button>
             </div>
 
-            <div className="create-primary-actions">
-              <button type="submit" className="btn" disabled={creating}>
-                {creating ? "Создаём..." : "Создать игру"}
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                aria-expanded={showAdditional}
-                onClick={() => setShowAdditional(!showAdditional)}
-              >
-                Дополнительные настройки
-              </button>
+            <div className="create-player-control">
+              <p className="field-label">Количество игроков</p>
+              <div className="create-primary-controls">
+                <button
+                  type="button"
+                  className="btn-secondary counter-button"
+                  aria-label="Уменьшить количество игроков"
+                  onClick={() => setPlayersClamped(players - 1)}
+                  disabled={players <= 2}
+                >
+                  −
+                </button>
+                <CounterInput
+                  value={players}
+                  min={2}
+                  max={10}
+                  ariaLabel="Количество игроков"
+                  onChange={setPlayersClamped}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary counter-button"
+                  aria-label="Увеличить количество игроков"
+                  onClick={() => setPlayersClamped(players + 1)}
+                  disabled={players >= 10}
+                >
+                  +
+                </button>
+              </div>
             </div>
 
-            {showAdditional && (
-              <div className="additional-settings-panel additional-settings-grid">
+            <button type="submit" className="btn create-submit" disabled={creating}>
+              {creating ? "Создаём..." : "Создать игру"}
+            </button>
+
+            <details className="additional-settings-panel">
+              <summary>Настройки игры</summary>
+              <div className="additional-settings-grid">
                 <div className="create-settings-col">
                   <div className="field">
                     <label className="field-label">Мемов на руке</label>
@@ -547,10 +398,10 @@ export const CreateMatchPage: React.FC = () => {
                   )}
                 </div>
               </div>
-            )}
+            </details>
 
             {error && (
-              <p className="field-help" style={{ color: "#f97373", marginTop: "0.75rem" }}>
+              <p className="field-help form-error" role="alert">
                 {error}
               </p>
             )}

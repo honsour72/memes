@@ -4,52 +4,31 @@ import { ThemeToggleButton } from "../components/UtilityButtons";
 
 export const HomePage: React.FC = () => {
   return (
-    <div className="app-shell animate-fade-in">
-      <main className="app-main animate-fade-in-up animate-slow">
-        <section className="card" style={{ maxWidth: "560px" }}>
-          <header className="card-header">
-            <div>
-              <h1 className="hero-title">Мемы</h1>
-            </div>
-            <div className="card-actions">
-              <ThemeToggleButton />
-            </div>
-          </header>
+    <div className="app-shell home-page animate-fade-in">
+      <header className="home-topbar">
+        <Link className="home-wordmark" to="/" aria-label="Мемы — на главную">Мемы</Link>
+        <ThemeToggleButton />
+      </header>
 
-          <div className="field">
-            <Link to="/create">
-              <button className="btn" style={{ width: "100%" }}>
-                Начать игру
-              </button>
-            </Link>
+      <main className="home-main animate-fade-in-up animate-slow">
+        <section className="home-hero">
+          <p className="home-kicker">Игра для одной комнаты и разных городов</p>
+          <h1>Мемы</h1>
+          <p className="home-intro">
+            Соберите друзей, отвечайте мемами на ситуации и выбирайте самое смешное.
+          </p>
+          <div className="home-actions">
+            <Link className="btn home-primary-action" to="/create">Создать игру</Link>
+            <Link className="btn-secondary home-secondary-action" to="/join">Войти по коду</Link>
           </div>
-
-          <div className="field">
-            <Link to="/join">
-              <button className="btn-secondary" style={{ width: "100%" }}>
-                Войти по коду
-              </button>
-            </Link>
-          </div>
-
-          <div className="field">
-            <Link to="/rules">
-              <button className="btn-secondary" style={{ width: "100%" }}>
-                Как играть?
-              </button>
-            </Link>
-          </div>
-
-          <div className="field">
-            <a href="https://t.me/rogozen" target="_blank" rel="noreferrer">
-              <button className="btn-secondary" style={{ width: "100%" }}>
-                Связаться с автором
-              </button>
-            </a>
-          </div>
-
         </section>
       </main>
+
+      <footer className="home-footer">
+        <Link to="/rules">Правила</Link>
+        <Link to="/suggest">Предложить мем</Link>
+        <a href="https://t.me/rogozen" target="_blank" rel="noreferrer">Связаться с автором</a>
+      </footer>
     </div>
   );
 };
