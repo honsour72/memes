@@ -47,7 +47,7 @@ func (e *Engine) StartMatch(ctx context.Context, matchID string) error {
 		return ErrNotEnoughActivePlayers
 	}
 	leader := activePlayers[0]
-	sit, err := e.Store.GetRandomSituationForMatch(ctx, matchID, m.SituationTagIDsForSelection())
+	sit, err := e.Store.GetRandomSituationForMatch(ctx, matchID, m.SituationTagIDsForSelection(), m.SituationTagMode)
 	if err != nil {
 		return err
 	}
@@ -268,7 +268,7 @@ func (e *Engine) advanceAfterRound(ctx context.Context, matchID string) error {
 	}
 	nextLeader := players[nextLeaderIndex]
 	roundIndex := len(roundsDone) + 1
-	sit, err := e.Store.GetRandomSituationForMatch(ctx, matchID, m.SituationTagIDsForSelection())
+	sit, err := e.Store.GetRandomSituationForMatch(ctx, matchID, m.SituationTagIDsForSelection(), m.SituationTagMode)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,84 @@
+package store
+
+import (
+	"context"
+	"testing"
+)
+
+func TestGetRandomSituationForMatchEnforcesExplicitTagSelection(t *testing.T) {
+	db := openStoreIntegrationDB(t, "situation_explicit_tags_test")
+	ctx := context.Background()
+
+	const (
+		matchID          = "10000000-0000-0000-0000-000000000001"
+		safeTagID        = "20000000-0000-0000-0000-000000000001"
+		nsfwTagID        = "20000000-0000-0000-0000-000000000002"
+		secondExplicitID = "20000000-0000-0000-0000-000000000003"
+		safeSituationID  = "30000000-0000-0000-0000-000000000001"
+		mixedSituationID = "30000000-0000-0000-0000-000000000002"
+		doubleExplicitID = "30000000-0000-0000-0000-000000000003"
+	)
+
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO tags (id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection)
+		VALUES
+			($1, 'safe', 'Safe', 'situation', TRUE, TRUE, FALSE),
+			($2, 'nsfw', 'NSFW', 'situation', TRUE, FALSE, TRUE),
+			($3, 'private', 'Private', 'situation', TRUE, FALSE, TRUE);
+
+		INSERT INTO situations (id, text, is_active)
+		VALUES
+			($4, 'Safe situation', FALSE),
+			($5, 'Safe and NSFW situation', FALSE),
+			($6, 'Two explicit tags situation', FALSE);
+
+		INSERT INTO situation_tags (situation_id, tag_id)
+		VALUES
+			($4, $1),
+			($5, $1),
+			($5, $2),
+			($6, $2),
+			($6, $3)
+	`, safeTagID, nsfwTagID, secondExplicitID, safeSituationID, mixedSituationID, doubleExplicitID); err != nil {
+		t.Fatalf("seed situation tag selection: %v", err)
+	}
+
+	setOnlyActive := func(id string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, `UPDATE situations SET is_active = (id = $1)`, id); err != nil {
+			t.Fatalf("activate situation %s: %v", id, err)
+		}
+	}
+	get := func(tagIDs []string, mode string) *Situation {
+		t.Helper()
+		situation, err := New(db).GetRandomSituationForMatch(ctx, matchID, tagIDs, mode)
+		if err != nil {
+			t.Fatalf("GetRandomSituationForMatch(%v, %s): %v", tagIDs, mode, err)
+		}
+		return situation
+	}
+
+	setOnlyActive(safeSituationID)
+	if got := get([]string{safeTagID}, "only_selected"); got == nil || got.ID != safeSituationID {
+		t.Fatalf("only_selected safe situation: got %+v", got)
+	}
+
+	setOnlyActive(mixedSituationID)
+	if got := get([]string{safeTagID}, "only_selected"); got != nil {
+		t.Fatalf("mixed situation with unselected NSFW tag: got %+v, want nil", got)
+	}
+	if got := get(nil, "any"); got != nil {
+		t.Fatalf("any mode with unselected NSFW tag: got %+v, want nil", got)
+	}
+	if got := get([]string{nsfwTagID}, "any"); got == nil || got.ID != mixedSituationID {
+		t.Fatalf("selected NSFW tag in any mode: got %+v", got)
+	}
+
+	setOnlyActive(doubleExplicitID)
+	if got := get([]string{nsfwTagID}, "any"); got != nil {
+		t.Fatalf("one of two explicit tags selected: got %+v, want nil", got)
+	}
+	if got := get([]string{nsfwTagID, secondExplicitID}, "any"); got == nil || got.ID != doubleExplicitID {
+		t.Fatalf("both explicit tags selected: got %+v", got)
+	}
+}

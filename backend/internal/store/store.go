@@ -65,9 +65,6 @@ func (m *Match) SituationTagIDsForSelection() []string {
 	if m == nil {
 		return nil
 	}
-	if m.SituationTagMode == "any" || m.SituationTagMode == "selected_plus_all" {
-		return nil
-	}
 	if m.SituationTagIDs != nil {
 		return m.SituationTagIDs
 	}
@@ -505,47 +502,42 @@ func (s *Store) UsedSituationIDs(ctx context.Context, matchID string) ([]string,
 	return ids, rows.Err()
 }
 
-// GetRandomSituationForMatch picks a random unused situation, optionally
-// constrained to those carrying at least one of `allowedTagIDs`. Empty list
-// means any active situation is eligible.
-func (s *Store) GetRandomSituationForMatch(ctx context.Context, matchID string, allowedTagIDs []string) (*Situation, error) {
+// GetRandomSituationForMatch picks a random unused situation. In only_selected
+// mode it must carry at least one selected tag. In every mode, a situation that
+// carries an explicit-selection tag is eligible only when every such tag was
+// explicitly selected for the match.
+func (s *Store) GetRandomSituationForMatch(ctx context.Context, matchID string, selectedTagIDs []string, mode string) (*Situation, error) {
 	used, err := s.UsedSituationIDs(ctx, matchID)
 	if err != nil {
 		return nil, err
 	}
-	usedArr := pq.Array(used)
-	tagArr := pq.Array(allowedTagIDs)
-	var row *sql.Row
-	switch {
-	case len(used) == 0 && len(allowedTagIDs) == 0:
-		row = s.DB.QueryRowContext(ctx, `
-			SELECT id, text FROM situations WHERE is_active = TRUE
-			ORDER BY random() LIMIT 1
-		`)
-	case len(used) == 0 && len(allowedTagIDs) > 0:
-		row = s.DB.QueryRowContext(ctx, `
-			SELECT s.id, s.text FROM situations s
-			WHERE s.is_active = TRUE AND EXISTS (
-				SELECT 1 FROM situation_tags st
-				WHERE st.situation_id = s.id AND st.tag_id = ANY($1::uuid[])
-			)
-			ORDER BY random() LIMIT 1
-		`, tagArr)
-	case len(used) > 0 && len(allowedTagIDs) == 0:
-		row = s.DB.QueryRowContext(ctx, `
-			SELECT id, text FROM situations WHERE is_active = TRUE AND id != ALL($1)
-			ORDER BY random() LIMIT 1
-		`, usedArr)
-	default:
-		row = s.DB.QueryRowContext(ctx, `
-			SELECT s.id, s.text FROM situations s
-			WHERE s.is_active = TRUE AND s.id != ALL($1) AND EXISTS (
-				SELECT 1 FROM situation_tags st
-				WHERE st.situation_id = s.id AND st.tag_id = ANY($2::uuid[])
-			)
-			ORDER BY random() LIMIT 1
-		`, usedArr, tagArr)
+	if used == nil {
+		used = []string{}
 	}
+	if selectedTagIDs == nil {
+		selectedTagIDs = []string{}
+	}
+	row := s.DB.QueryRowContext(ctx, `
+		SELECT s.id, s.text FROM situations s
+		WHERE s.is_active = TRUE
+		  AND NOT (s.id = ANY($1::uuid[]))
+		  AND (
+			$3 <> 'only_selected'
+			OR EXISTS (
+				SELECT 1 FROM situation_tags st
+				WHERE st.situation_id = s.id
+				  AND st.tag_id = ANY($2::uuid[])
+			)
+		  )
+		  AND NOT EXISTS (
+			SELECT 1 FROM situation_tags st
+			JOIN tags t ON t.id = st.tag_id
+			WHERE st.situation_id = s.id
+			  AND t.requires_explicit_selection = TRUE
+			  AND NOT (st.tag_id = ANY($2::uuid[]))
+		  )
+		ORDER BY random() LIMIT 1
+	`, pq.Array(used), pq.Array(selectedTagIDs), mode)
 	var sit Situation
 	if err := row.Scan(&sit.ID, &sit.Text); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

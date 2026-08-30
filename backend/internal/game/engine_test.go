@@ -51,7 +51,8 @@ func TestStartMatchNoSituationDoesNotMarkMatchInProgress(t *testing.T) {
 	mock.ExpectQuery(`SELECT situation_id FROM rounds WHERE match_id = \$1`).
 		WithArgs("match-1").
 		WillReturnRows(sqlmock.NewRows([]string{"situation_id"}))
-	mock.ExpectQuery(`SELECT id, text FROM situations WHERE is_active = TRUE`).
+	mock.ExpectQuery(`SELECT s.id, s.text FROM situations s\s+WHERE s.is_active = TRUE.*AND NOT EXISTS`).
+		WithArgs("{}", "{}", "only_selected").
 		WillReturnError(sql.ErrNoRows)
 
 	err = engine.StartMatch(ctx, "match-1")
@@ -82,7 +83,8 @@ func TestStartMatchNotEnoughMemesDoesNotMarkMatchInProgress(t *testing.T) {
 	mock.ExpectQuery(`SELECT situation_id FROM rounds WHERE match_id = \$1`).
 		WithArgs("match-1").
 		WillReturnRows(sqlmock.NewRows([]string{"situation_id"}))
-	mock.ExpectQuery(`SELECT s.id, s.text FROM situations s\s+WHERE s.is_active = TRUE AND EXISTS`).
+	mock.ExpectQuery(`SELECT s.id, s.text FROM situations s\s+WHERE s.is_active = TRUE.*OR EXISTS.*AND NOT EXISTS`).
+		WithArgs("{}", `{"tag-1"}`, "only_selected").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "text"}).AddRow("situation-1", "A situation"))
 	mock.ExpectQuery(`SELECT m.id, m.title, m.image_url FROM memes m\s+WHERE m.is_active = TRUE AND NOT \(m.id = ANY\(\$1::uuid\[\]\)\) AND EXISTS`).
 		WithArgs("{}", `{"tag-1"}`, 18).

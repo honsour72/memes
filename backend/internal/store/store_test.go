@@ -351,6 +351,96 @@ func TestAddRandomMemeToActivePlayerHandsTopsUpOnlyMissingCardsAndExcludesPlayed
 	}
 }
 
+func TestGetRandomSituationForMatchExcludesUnselectedExplicitTags(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT situation_id FROM rounds WHERE match_id = \$1`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"situation_id"}))
+	mock.ExpectQuery(`SELECT s.id, s.text FROM situations s\s+WHERE s.is_active = TRUE\s+AND NOT \(s.id = ANY\(\$1::uuid\[\]\)\)\s+AND \(\s+\$3 <> 'only_selected'\s+OR EXISTS \(\s+SELECT 1 FROM situation_tags st\s+WHERE st.situation_id = s.id\s+AND st.tag_id = ANY\(\$2::uuid\[\]\)\s+\)\s+\)\s+AND NOT EXISTS \(\s+SELECT 1 FROM situation_tags st\s+JOIN tags t ON t.id = st.tag_id\s+WHERE st.situation_id = s.id\s+AND t.requires_explicit_selection = TRUE\s+AND NOT \(st.tag_id = ANY\(\$2::uuid\[\]\)\)\s+\)\s+ORDER BY random\(\) LIMIT 1`).
+		WithArgs("{}", "{}", "any").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "text"}).
+			AddRow("situation-1", "Public situation"))
+
+	situation, err := s.GetRandomSituationForMatch(ctx, "match-1", nil, "any")
+	if err != nil {
+		t.Fatalf("GetRandomSituationForMatch: %v", err)
+	}
+	if situation == nil || situation.ID != "situation-1" {
+		t.Fatalf("situation: got %+v", situation)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestGetRandomSituationForMatchUsesSelectedTagsToUnlockOnlyThoseExplicitTags(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT situation_id FROM rounds WHERE match_id = \$1`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"situation_id"}))
+	mock.ExpectQuery(`SELECT s.id, s.text FROM situations s\s+WHERE s.is_active = TRUE.*AND NOT EXISTS \(\s+SELECT 1 FROM situation_tags st\s+JOIN tags t ON t.id = st.tag_id\s+WHERE st.situation_id = s.id\s+AND t.requires_explicit_selection = TRUE\s+AND NOT \(st.tag_id = ANY\(\$2::uuid\[\]\)\)`).
+		WithArgs("{}", `{"nsfw-tag"}`, "any").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "text"}).
+			AddRow("situation-2", "Explicit situation"))
+
+	situation, err := s.GetRandomSituationForMatch(ctx, "match-1", []string{"nsfw-tag"}, "any")
+	if err != nil {
+		t.Fatalf("GetRandomSituationForMatch: %v", err)
+	}
+	if situation == nil || situation.ID != "situation-2" {
+		t.Fatalf("situation: got %+v", situation)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
+func TestGetRandomSituationForMatchOnlySelectedRequiresSelectedTag(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	s := New(db)
+	ctx := context.Background()
+
+	mock.ExpectQuery(`SELECT situation_id FROM rounds WHERE match_id = \$1`).
+		WithArgs("match-1").
+		WillReturnRows(sqlmock.NewRows([]string{"situation_id"}))
+	mock.ExpectQuery(`SELECT s.id, s.text FROM situations s\s+WHERE s.is_active = TRUE.*\$3 <> 'only_selected'\s+OR EXISTS \(\s+SELECT 1 FROM situation_tags st\s+WHERE st.situation_id = s.id\s+AND st.tag_id = ANY\(\$2::uuid\[\]\)`).
+		WithArgs("{}", `{"safe-tag"}`, "only_selected").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "text"}).
+			AddRow("situation-1", "Safe situation"))
+
+	situation, err := s.GetRandomSituationForMatch(ctx, "match-1", []string{"safe-tag"}, "only_selected")
+	if err != nil {
+		t.Fatalf("GetRandomSituationForMatch: %v", err)
+	}
+	if situation == nil || situation.ID != "situation-1" {
+		t.Fatalf("situation: got %+v", situation)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("expectations: %v", err)
+	}
+}
+
 func TestGetRandomMemesForHandExcludesExplicitTagsWhenNoTagsSelected(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
