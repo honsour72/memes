@@ -147,8 +147,9 @@ the real game under more pressure.
       returns `{"status":"ok","database":"ok"}`.
 - [ ] `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_SESSION_SECRET` are set in
       the backend `.env`. Optionally set `ADMIN_TOKEN` for trusted scripts/bots.
-- [ ] Postgres has enough content: at least `card_hand_size * (max_players - 1) + 20`
-      active memes (so the deck doesn't run dry). Verify:
+- [ ] Postgres has enough content: for `P` players, hand size `H`, and `R`
+      rounds, the selected pool needs at least `P × H + (P − 1) × (R − 1)`
+      active memes. Verify:
       `SELECT count(*) FROM memes WHERE is_active;`
 - [ ] At least `situation_limit + 5` active situations for the planned game
       length. Verify: `SELECT count(*) FROM situations WHERE is_active;`
@@ -156,8 +157,8 @@ the real game under more pressure.
 ### B. Upload memes (via /admin)
 - [ ] Open `https://memes.example.com/admin`, sign in with admin login/password.
 - [ ] In the **Tags** tab, create the tags you want (e.g. `ru`, `dark`, `office`). Mark a couple as `safe-default` so casual matches still get content.
-- [ ] Upload 30-50 memes covering your audience's taste, tagging each.
-- [ ] Upload 25-30 situations, tagging each.
+- [ ] Upload memes and situations as drafts, assign their tags, then activate
+      only the reviewed rows.
 - [ ] **Spot check 3 random memes** by clicking them in the admin grid —
       the image should load in < 1 second.
 
@@ -292,6 +293,10 @@ Three tabs:
     grouping tags (`doge`, `spongebob`, `ru`/`en`) should keep this off.
   - `is_safe_default` — tag is pre-selected when a player creates a match
     without touching the tag list. NSFW/edgy tags must be off.
+  - `requires_explicit_selection` — content carrying this tag is excluded
+    unless the player explicitly selected that tag. If content carries several
+    such tags, every one must be selected. Examples: `cnb-tech`, `nsfw`.
+    Explicit-only and safe-default tags must remain visible in the public picker.
   The `appliesTo` field (`meme`/`situation`/`both`) just hides irrelevant
   chips in the per-entity admin views.
 - **Suggestions** — public meme suggestions queued from `/suggest`, with
@@ -316,6 +321,10 @@ URL imports accept only public HTTPS destinations. The backend rejects
 loopback, private, link-local, metadata and other non-public addresses on the
 initial request and every redirect, then validates and stores the downloaded
 image locally. External image URLs are never served directly to players.
+
+New memes and situations are created as inactive drafts. Assign and verify
+their tags in `/admin`, then activate them; inactive content never enters a
+game pool.
 
 ---
 

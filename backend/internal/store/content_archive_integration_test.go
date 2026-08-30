@@ -15,8 +15,8 @@ func TestDeleteMemeArchivesWithoutRemovingSubmission(t *testing.T) {
 
 	var memeID string
 	if err := db.QueryRow(`
-		INSERT INTO memes (title, image_url)
-		VALUES ('archive me', '/static/uploads/memes/archive-me.jpg')
+		INSERT INTO memes (title, image_url, is_active)
+		VALUES ('archive me', '/static/uploads/memes/archive-me.jpg', TRUE)
 		RETURNING id
 	`).Scan(&memeID); err != nil {
 		t.Fatalf("insert meme: %v", err)
@@ -88,8 +88,8 @@ func TestDeleteTagArchivesWithoutRemovingContentLinks(t *testing.T) {
 		t.Fatalf("insert tag: %v", err)
 	}
 	if err := db.QueryRow(`
-		INSERT INTO memes (title, image_url)
-		VALUES ('tagged meme', '/static/uploads/memes/tagged.jpg')
+		INSERT INTO memes (title, image_url, is_active)
+		VALUES ('tagged meme', '/static/uploads/memes/tagged.jpg', TRUE)
 		RETURNING id
 	`).Scan(&memeID); err != nil {
 		t.Fatalf("insert meme: %v", err)
@@ -138,8 +138,8 @@ func TestReferencedMemeCannotBeHardDeleted(t *testing.T) {
 
 	var memeID string
 	if err := db.QueryRow(`
-		INSERT INTO memes (title, image_url)
-		VALUES ('historical meme', '/static/uploads/memes/historical.jpg')
+		INSERT INTO memes (title, image_url, is_active)
+		VALUES ('historical meme', '/static/uploads/memes/historical.jpg', TRUE)
 		RETURNING id
 	`).Scan(&memeID); err != nil {
 		t.Fatalf("insert meme: %v", err)
@@ -169,7 +169,7 @@ func TestReferencedSituationCannotBeHardDeleted(t *testing.T) {
 func seedRoundForArchiveTest(t *testing.T, db *sql.DB, code string) (matchID, leaderID, playerID, roundID string) {
 	t.Helper()
 	var situationID string
-	if err := db.QueryRow(`INSERT INTO situations (text) VALUES ('archive situation') RETURNING id`).Scan(&situationID); err != nil {
+	if err := db.QueryRow(`INSERT INTO situations (text, is_active) VALUES ('archive situation', TRUE) RETURNING id`).Scan(&situationID); err != nil {
 		t.Fatalf("insert situation: %v", err)
 	}
 	if err := db.QueryRow(`INSERT INTO matches (code, max_players) VALUES ($1, 4) RETURNING id`, code).Scan(&matchID); err != nil {

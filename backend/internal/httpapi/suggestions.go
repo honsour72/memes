@@ -293,6 +293,7 @@ func (a *Admin) approveSuggestion(w http.ResponseWriter, r *http.Request, id str
 			Text:     sug.Text.String,
 			Language: sug.Language.String,
 			TagIDs:   sug.TagIDs,
+			IsActive: true,
 		})
 		if err != nil {
 			slog.ErrorContext(ctx, "approve suggestion: create situation", "err", err)
@@ -325,6 +326,7 @@ func (a *Admin) approveSuggestion(w http.ResponseWriter, r *http.Request, id str
 		ImageSHA256: img.SHA256,
 		Language:    sug.Language.String,
 		TagIDs:      sug.TagIDs,
+		IsActive:    true,
 	})
 	if err != nil {
 		if a.Storage != nil {

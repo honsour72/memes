@@ -1655,6 +1655,7 @@ type CreateMemeParams struct {
 	ImageSHA256 string
 	Language    string
 	TagIDs      []string
+	IsActive    bool
 }
 
 type UpdateMemeParams struct {
@@ -1682,6 +1683,7 @@ type CreateSituationParams struct {
 	Text     string
 	Language string
 	TagIDs   []string
+	IsActive bool
 }
 
 type UpdateSituationParams struct {
@@ -1709,9 +1711,9 @@ func (s *Store) CreateMeme(ctx context.Context, p CreateMemeParams) (*MemeListIt
 	}
 	row := s.DB.QueryRowContext(ctx, `
 		INSERT INTO memes (title, image_url, image_sha256, language, is_active)
-		VALUES ($1, $2, $3, $4, TRUE)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, title, image_url, language, is_active
-	`, title, p.ImageURL, imageSHA256, language)
+	`, title, p.ImageURL, imageSHA256, language, p.IsActive)
 	var m MemeListItem
 	if err := row.Scan(&m.ID, &m.Title, &m.ImageURL, &m.Language, &m.IsActive); err != nil {
 		return nil, err
@@ -2004,9 +2006,9 @@ func (s *Store) CreateSituation(ctx context.Context, p CreateSituationParams) (*
 	}
 	row := s.DB.QueryRowContext(ctx, `
 		INSERT INTO situations (text, language, is_active)
-		VALUES ($1, $2, TRUE)
+		VALUES ($1, $2, $3)
 		RETURNING id, text, language, is_active
-	`, p.Text, language)
+	`, p.Text, language, p.IsActive)
 	var si SituationListItem
 	if err := row.Scan(&si.ID, &si.Text, &si.Language, &si.IsActive); err != nil {
 		return nil, err

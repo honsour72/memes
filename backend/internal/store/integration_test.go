@@ -30,8 +30,8 @@ func TestAddSubmissionRollsBackSubmissionAndHandWhenEventFails(t *testing.T) {
 		query string
 		args  []any
 	}{
-		{`INSERT INTO situations (id, text) VALUES ($1, 'Atomicity situation')`, []any{situationID}},
-		{`INSERT INTO memes (id, title, image_url) VALUES ($1, 'Atomicity meme', '/atomicity.png')`, []any{memeID}},
+		{`INSERT INTO situations (id, text, is_active) VALUES ($1, 'Atomicity situation', TRUE)`, []any{situationID}},
+		{`INSERT INTO memes (id, title, image_url, is_active) VALUES ($1, 'Atomicity meme', '/atomicity.png', TRUE)`, []any{memeID}},
 		{`INSERT INTO matches (id, code, status, max_players, card_hand_size, winner_mode) VALUES ($1, 'ATOM0001', 'in_progress', 2, 1, 'leader_only')`, []any{matchID}},
 		{`INSERT INTO players (id, match_id, display_name, session_token_hash, join_order, current_hand_meme_ids) VALUES ($1, $2, 'Alice', decode('01', 'hex'), 1, ARRAY[$3]::uuid[])`, []any{playerID, matchID, memeID}},
 		{`UPDATE matches SET host_player_id = $1 WHERE id = $2`, []any{playerID, matchID}},

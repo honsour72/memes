@@ -540,7 +540,7 @@ const MemeModal: React.FC<{
   const [imageUrl, setImageUrl] = useState(mode === "replace" ? "" : meme?.imageUrl ?? "");
   const [title, setTitle] = useState(meme?.title ?? "");
   const [tagIds, setTagIds] = useState<string[]>(meme?.tagIds ?? []);
-  const [isActive, setIsActive] = useState(meme?.isActive ?? true);
+  const [isActive, setIsActive] = useState(meme?.isActive ?? false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [uploadResults, setUploadResults] = useState<Array<{ name: string; status: "ready" | "pending" | "success" | "error"; previewUrl?: string; message?: string }>>([]);

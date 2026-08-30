@@ -124,8 +124,39 @@ replace the multiplayer acceptance pass.
 The baseline migration creates structure only, so production needs an approved
 tag taxonomy, meme collection and situation collection. Import real content
 through `/admin`; do not add placeholder rows merely to make the first game
-start. To preserve full hands for a situation-limited game, every selected meme
-pool needs at least `players × hand size + (players − 1) × (rounds − 1)` unique
+start. New content is created as an inactive draft and cannot enter a game
+until an administrator assigns tags, reviews it and activates it.
+
+The repository includes a safe API importer. Run its dry mode first on the
+machine holding the source files; sources are never modified:
+
+```bash
+./scripts/import-pictures.sh --dry-run \
+  --memes-dir /path/to/pictures \
+  --situations-file /path/to/situations.txt
+```
+
+For the real import, temporarily configure `ADMIN_TOKEN` on the backend and
+pass the same secret to the script:
+
+```bash
+ADMIN_API_BASE=https://memes.example.com \
+ADMIN_TOKEN='<temporary-trusted-script-token>' \
+./scripts/import-pictures.sh \
+  --memes-dir /path/to/pictures \
+  --situations-file /path/to/situations.txt
+```
+
+The importer sends every record through the Admin API, so MIME, dimensions,
+size, duplicate image hash and tag rules are enforced. AVIF sources are
+converted in a temporary directory using macOS `sips` or ImageMagick `magick`;
+mislabelled JPEG/PNG/GIF/WebP files get the correct temporary extension. Exact
+duplicate situations and duplicate image hashes are skipped on reruns. Remove
+the temporary `ADMIN_TOKEN` from the deployment after import if scripts no
+longer need it.
+
+To preserve full hands for a situation-limited game, every selected meme pool
+needs at least `players × hand size + (players − 1) × (rounds − 1)` unique
 active memes. Every selected situation pool needs at least the round limit.
 
 ## 6. Backups

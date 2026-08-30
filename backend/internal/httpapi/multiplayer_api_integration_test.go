@@ -210,7 +210,7 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 func TestMultiplayerAPISkipRoundPreservesPartialSubmissionWithoutWinner(t *testing.T) {
 	db := openMultiplayerIntegrationDB(t, "multiplayer_skip_api_test")
 	seedMultiplayerContent(t, db)
-	if _, err := db.Exec(`INSERT INTO situations (text) VALUES ('Second integration situation')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO situations (text, is_active) VALUES ('Second integration situation', TRUE)`); err != nil {
 		t.Fatalf("seed second situation: %v", err)
 	}
 
@@ -321,12 +321,12 @@ func openMultiplayerIntegrationDB(t *testing.T, schema string) *sql.DB {
 func seedMultiplayerContent(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for i := 1; i <= 12; i++ {
-		if _, err := db.Exec(`INSERT INTO memes (title, image_url) VALUES ($1, $2)`,
+		if _, err := db.Exec(`INSERT INTO memes (title, image_url, is_active) VALUES ($1, $2, TRUE)`,
 			fmt.Sprintf("Test meme %02d", i), fmt.Sprintf("/test/meme-%02d.png", i)); err != nil {
 			t.Fatalf("seed meme %d: %v", i, err)
 		}
 	}
-	if _, err := db.Exec(`INSERT INTO situations (text) VALUES ('Integration test situation')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO situations (text, is_active) VALUES ('Integration test situation', TRUE)`); err != nil {
 		t.Fatalf("seed situation: %v", err)
 	}
 }

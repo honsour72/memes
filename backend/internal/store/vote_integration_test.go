@@ -232,17 +232,17 @@ func seedVoteGame(t *testing.T, db *sql.DB) {
 		}
 	}
 	if _, err := db.ExecContext(ctx, `
-		INSERT INTO situations (id, text) VALUES
-		('00000000-0000-0000-0000-000000000021', 'First situation'),
-		('00000000-0000-0000-0000-000000000022', 'Second situation')
+		INSERT INTO situations (id, text, is_active) VALUES
+		('00000000-0000-0000-0000-000000000021', 'First situation', TRUE),
+		('00000000-0000-0000-0000-000000000022', 'Second situation', TRUE)
 	`); err != nil {
 		t.Fatalf("insert situations: %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `
-		INSERT INTO memes (id, image_url) VALUES
-		('00000000-0000-0000-0000-000000000031', '/one.jpg'),
-		('00000000-0000-0000-0000-000000000032', '/two.jpg'),
-		('00000000-0000-0000-0000-000000000033', '/three.jpg')
+		INSERT INTO memes (id, image_url, is_active) VALUES
+		('00000000-0000-0000-0000-000000000031', '/one.jpg', TRUE),
+		('00000000-0000-0000-0000-000000000032', '/two.jpg', TRUE),
+		('00000000-0000-0000-0000-000000000033', '/three.jpg', TRUE)
 	`); err != nil {
 		t.Fatalf("insert memes: %v", err)
 	}

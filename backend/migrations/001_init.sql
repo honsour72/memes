@@ -45,7 +45,7 @@ CREATE TABLE memes (
     image_url   TEXT NOT NULL,
     image_sha256 TEXT UNIQUE,
     language    TEXT,
-    is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+    is_active   BOOLEAN NOT NULL DEFAULT FALSE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -53,7 +53,7 @@ CREATE TABLE situations (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     text        TEXT NOT NULL,
     language    TEXT,
-    is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+    is_active   BOOLEAN NOT NULL DEFAULT FALSE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

@@ -582,6 +582,66 @@ func TestValidateSelectableTagIDsRejectsHiddenTag(t *testing.T) {
 	}
 }
 
+func TestCreateContentDefaultsToInactiveDrafts(t *testing.T) {
+	t.Run("meme", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock: %v", err)
+		}
+		defer db.Close()
+
+		mock.ExpectQuery(`INSERT INTO memes \(title, image_url, image_sha256, language, is_active\)\s+VALUES \(\$1, \$2, \$3, \$4, \$5\)`).
+			WithArgs("Draft", "/draft.jpg", nil, "ru", false).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "title", "image_url", "language", "is_active"}).
+				AddRow("meme-1", "Draft", "/draft.jpg", "ru", false))
+		mock.ExpectQuery(`SELECT t.id, t.slug FROM meme_tags mt\s+JOIN tags t ON t.id = mt.tag_id\s+WHERE mt.meme_id = \$1`).
+			WithArgs("meme-1").
+			WillReturnRows(sqlmock.NewRows([]string{"id", "slug"}))
+
+		meme, err := New(db).CreateMeme(context.Background(), CreateMemeParams{
+			Title: "Draft", ImageURL: "/draft.jpg", Language: "ru",
+		})
+		if err != nil {
+			t.Fatalf("CreateMeme: %v", err)
+		}
+		if meme.IsActive {
+			t.Fatal("CreateMeme: new content must be inactive")
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("expectations: %v", err)
+		}
+	})
+
+	t.Run("situation", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock: %v", err)
+		}
+		defer db.Close()
+
+		mock.ExpectQuery(`INSERT INTO situations \(text, language, is_active\)\s+VALUES \(\$1, \$2, \$3\)`).
+			WithArgs("Draft situation", "ru", false).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "text", "language", "is_active"}).
+				AddRow("situation-1", "Draft situation", "ru", false))
+		mock.ExpectQuery(`SELECT t.id, t.slug FROM situation_tags st\s+JOIN tags t ON t.id = st.tag_id\s+WHERE st.situation_id = \$1`).
+			WithArgs("situation-1").
+			WillReturnRows(sqlmock.NewRows([]string{"id", "slug"}))
+
+		situation, err := New(db).CreateSituation(context.Background(), CreateSituationParams{
+			Text: "Draft situation", Language: "ru",
+		})
+		if err != nil {
+			t.Fatalf("CreateSituation: %v", err)
+		}
+		if situation.IsActive {
+			t.Fatal("CreateSituation: new content must be inactive")
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("expectations: %v", err)
+		}
+	})
+}
+
 func TestUpdateTagRejectsConflictingDefaults(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

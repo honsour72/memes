@@ -48,6 +48,16 @@ func TestBaselinePlayerSessionSchema(t *testing.T) {
 	`); err == nil {
 		t.Fatal("baseline accepted an explicit-only tag hidden from match settings")
 	}
+	var memeActive, situationActive bool
+	if err := db.QueryRow(`INSERT INTO memes (image_url) VALUES ('/draft.jpg') RETURNING is_active`).Scan(&memeActive); err != nil {
+		t.Fatalf("insert draft meme: %v", err)
+	}
+	if err := db.QueryRow(`INSERT INTO situations (text) VALUES ('Draft situation') RETURNING is_active`).Scan(&situationActive); err != nil {
+		t.Fatalf("insert draft situation: %v", err)
+	}
+	if memeActive || situationActive {
+		t.Fatalf("baseline content defaults: meme=%t situation=%t, want both inactive", memeActive, situationActive)
+	}
 
 	checks := []struct {
 		table      string
