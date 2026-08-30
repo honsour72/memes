@@ -93,9 +93,24 @@ func (h *MatchHub) BroadcastToMatch(code string, stateBuilder func(playerID stri
 			cache[client.playerID] = stateBuilder(client.playerID)
 		}
 		payload := cache[client.playerID]
+
+		// Unsubscribe removes the client and closes send while holding the write
+		// lock. Re-check membership and keep the read lock through this
+		// non-blocking send so a stale snapshot can never race with close(send).
+		h.mu.RLock()
+		_, subscribed := h.clients[code][client]
+		if !subscribed {
+			h.mu.RUnlock()
+			continue
+		}
+		dropped := false
 		select {
 		case client.send <- payload:
 		default:
+			dropped = true
+		}
+		h.mu.RUnlock()
+		if dropped {
 			slog.Warn("ws: dropping message to slow client",
 				"match_code", code,
 				"player_id", client.playerID,

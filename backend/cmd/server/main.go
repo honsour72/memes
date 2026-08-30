@@ -139,7 +139,7 @@ func main() {
 	// WebSocket route — health is noise, and WS sticks around indefinitely
 	// so logging at "request end" would never fire.
 	handler := logging.RequestID(
-		logging.AccessLog("/health")(app.Handler()),
+		logging.AccessLog(app.TrustProxyHeaders, "/health")(app.Handler()),
 	)
 
 	srv := &http.Server{

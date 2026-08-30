@@ -86,7 +86,7 @@ export const PlayPage: React.FC = () => {
     setViewState({ roundId: round?.id ?? null, view });
   };
 
-  const { show: afkShow, countdown: afkCountdown, dismiss: afkDismiss } = useIdleWarning(
+  const { show: afkShow, dismiss: afkDismiss } = useIdleWarning(
     Boolean(session && state?.match.status === "in_progress"),
   );
 
@@ -297,7 +297,7 @@ export const PlayPage: React.FC = () => {
     <div className="app-shell play-shell">
       <ConnectionIndicator status={connectionStatus} />
       {winnerBanner && <WinnerBanner data={winnerBanner} onClose={() => setWinnerBanner(null)} />}
-      <AFKWarningModal show={afkShow} countdown={afkCountdown} onDismiss={afkDismiss} />
+      <AFKWarningModal show={afkShow} onDismiss={afkDismiss} />
 
       <header className="play-gamebar">
         <div className="play-gamebar-player">

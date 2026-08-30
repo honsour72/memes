@@ -235,6 +235,33 @@ func TestWSRejectsSecondSubscribeFrame(t *testing.T) {
 	assertWSCloseCode(t, conn, websocket.ClosePolicyViolation)
 }
 
+func TestMatchHubBroadcastDoesNotSendAfterConcurrentUnsubscribe(t *testing.T) {
+	hub := NewMatchHub()
+	client := hub.Subscribe("ROOM", "player-1")
+	builderStarted := make(chan struct{})
+	releaseBuilder := make(chan struct{})
+	done := make(chan any, 1)
+
+	go func() {
+		defer func() {
+			done <- recover()
+		}()
+		hub.BroadcastToMatch("ROOM", func(string) []byte {
+			close(builderStarted)
+			<-releaseBuilder
+			return []byte(`{"ok":true}`)
+		})
+	}()
+
+	<-builderStarted
+	client.Unsubscribe()
+	close(releaseBuilder)
+
+	if recovered := <-done; recovered != nil {
+		t.Fatalf("broadcast panicked after concurrent unsubscribe: %v", recovered)
+	}
+}
+
 func TestWSUnknownRoomHandshakeIsRateLimited(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
