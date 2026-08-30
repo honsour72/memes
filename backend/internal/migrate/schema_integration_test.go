@@ -42,6 +42,57 @@ func TestBaselinePlayerSessionSchema(t *testing.T) {
 	if err := Apply(context.Background(), db, migrations.FS, nil); err != nil {
 		t.Fatalf("apply baseline migration: %v", err)
 	}
+	type contentTag struct {
+		slug                      string
+		label                     string
+		appliesTo                 string
+		isFilterable              bool
+		isSafeDefault             bool
+		requiresExplicitSelection bool
+		isActive                  bool
+	}
+	rows, err := db.Query(`
+		SELECT slug, label, applies_to::text, is_filterable, is_safe_default,
+		       requires_explicit_selection, is_active
+		FROM tags
+		WHERE slug IN ('cnb-tech', 'nsfw')
+		ORDER BY slug
+	`)
+	if err != nil {
+		t.Fatalf("load baseline content tags: %v", err)
+	}
+	var contentTags []contentTag
+	for rows.Next() {
+		var tag contentTag
+		if err := rows.Scan(
+			&tag.slug,
+			&tag.label,
+			&tag.appliesTo,
+			&tag.isFilterable,
+			&tag.isSafeDefault,
+			&tag.requiresExplicitSelection,
+			&tag.isActive,
+		); err != nil {
+			rows.Close()
+			t.Fatalf("scan baseline content tag: %v", err)
+		}
+		contentTags = append(contentTags, tag)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatalf("close baseline content tags: %v", err)
+	}
+	wantContentTags := []contentTag{
+		{slug: "cnb-tech", label: "CNB Tech", appliesTo: "both", isFilterable: true, requiresExplicitSelection: true, isActive: true},
+		{slug: "nsfw", label: "NSFW", appliesTo: "both", isFilterable: true, requiresExplicitSelection: true, isActive: true},
+	}
+	if len(contentTags) != len(wantContentTags) {
+		t.Fatalf("baseline content tags: got %v, want %v", contentTags, wantContentTags)
+	}
+	for i := range wantContentTags {
+		if contentTags[i] != wantContentTags[i] {
+			t.Fatalf("baseline content tag %d: got %+v, want %+v", i, contentTags[i], wantContentTags[i])
+		}
+	}
 	if _, err := db.Exec(`
 		INSERT INTO tags (slug, label, is_filterable, requires_explicit_selection)
 		VALUES ('hidden-explicit', 'Hidden explicit', FALSE, TRUE)
@@ -109,7 +160,7 @@ func TestBaselinePlayerSessionSchema(t *testing.T) {
 		t.Fatal("matches.host_player_id foreign key is missing")
 	}
 
-	rows, err := db.Query(`
+	rows, err = db.Query(`
 		SELECT enumlabel
 		FROM pg_enum
 		JOIN pg_type ON pg_type.oid = pg_enum.enumtypid

@@ -1,7 +1,7 @@
 -- Full schema for the meme-game application.
 --
--- This migration intentionally creates only structure. Memes, tags and
--- situations are managed manually through the admin panel.
+-- This migration creates the schema and the system-level explicit tag
+-- taxonomy. Memes and situations are managed through the admin panel.
 
 CREATE TYPE match_status AS ENUM ('waiting_for_players', 'in_progress', 'completed', 'abandoned');
 CREATE TYPE winner_selection_mode AS ENUM ('leader_only', 'vote_only');
@@ -38,6 +38,17 @@ CREATE TABLE tags (
     CHECK (NOT (is_safe_default AND requires_explicit_selection)),
     CHECK (is_filterable OR NOT (is_safe_default OR requires_explicit_selection))
 );
+
+INSERT INTO tags (
+    slug,
+    label,
+    applies_to,
+    is_filterable,
+    is_safe_default,
+    requires_explicit_selection
+) VALUES
+    ('cnb-tech', 'CNB Tech', 'both', TRUE, FALSE, TRUE),
+    ('nsfw', 'NSFW', 'both', TRUE, FALSE, TRUE);
 
 CREATE TABLE memes (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
