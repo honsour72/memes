@@ -32,10 +32,8 @@ export interface MatchStateMeme {
 
 export interface MatchStateSubmission {
   id: string;
-  /** Hidden until the round has completed. */
-  playerId?: string;
-  /** Hidden until the round has completed. */
-  playerName?: string;
+  playerId: string;
+  playerName: string;
   meme: MatchStateMeme;
 }
 
@@ -49,6 +47,7 @@ export interface RoundHistoryItem {
   roundIndex: number;
   situationId: string;
   situationText: string;
+  isSkipped: boolean;
   submissions: RoundHistorySubmission[];
 }
 
@@ -58,9 +57,9 @@ export interface MatchStateRound {
   leaderPlayerId: string;
   situationText: string;
   status: string;
-  /** Full submissions with meme data — only present during waiting_for_decision */
+  /** Submitted memes are visible on the shared table as soon as they arrive. */
   submissions?: MatchStateSubmission[];
-  /** Player IDs who have already submitted (no meme data) — always present */
+  /** Player IDs who have already submitted — always present. */
   submittedPlayerIds: string[];
   /** Number of submissions so far */
   submittedCount: number;
@@ -78,6 +77,7 @@ export interface MatchStateLastRound {
   roundIndex: number;
   situationText: string;
   winnerNames: string[];
+  isSkipped: boolean;
 }
 
 export interface MatchState {
