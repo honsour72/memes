@@ -1,10 +1,10 @@
 # Meme Game
 
-A private meme-based party game for up to ~10 players. One player creates a
-match, shares a link (or QR code on the TV), everyone joins from their phone,
-and the game runs in real time over WebSockets. A dedicated **table view** is
-designed for a TV or monitor and shows the current situation, submitted memes,
-and scores without taking up a player slot.
+A private meme-based party game for up to 10 players. One player creates a
+match, shares a link or QR code, everyone joins from their own device, and the
+game runs in real time over WebSockets. The read-only **shared table** works on
+a TV, laptop, tablet or another phone and never occupies a player slot. The
+same table is also available inside every player's game screen.
 
 - **Backend**: Go (`net/http` + `gorilla/websocket`), PostgreSQL
 - **Frontend**: React + TypeScript (Vite)
@@ -13,30 +13,70 @@ and scores without taking up a player slot.
 
 ---
 
-## Quick start (local, with Docker)
+## Quick start with Docker Compose
 
-You need: Docker, Go 1.21+, Node 18+.
+The production-like local path needs Docker Compose 2.24.4 or newer:
 
 ```bash
-# 1. Start Postgres
-docker compose up -d db
-
-# 2. Backend (applies migrations on startup, then listens on :8080)
-cd backend
-cp .env.example .env          # credentials match docker-compose defaults
-go run ./cmd/server
-
-# 3. Frontend (in another terminal)
-cd frontend
-cp .env.example .env          # optional; edit VITE_HOST_IP for phone-on-WiFi
-npm install
-npm run dev                   # open http://localhost:5173
+cp .env.example .env
+docker compose up -d --build --wait
+curl --fail http://127.0.0.1:8081/health
 ```
 
-**Playing with phones on the same WiFi**: set `VITE_HOST_IP` in
-`frontend/.env` to your laptop's LAN IP (e.g. `192.168.1.100`), then open
-`http://<LAN-IP>:5173` on the phones. The backend already binds
-`0.0.0.0:8080` by default.
+Open `http://127.0.0.1:8081`. The backend applies the single baseline migration
+`backend/migrations/001_init.sql` on startup. PostgreSQL and the backend stay
+on loopback; browsers use the frontend nginx as a same-origin proxy.
+
+For phones on the same Wi-Fi, replace `192.168.1.42` with the computer's real
+LAN address in `.env`:
+
+```dotenv
+FRONTEND_BIND=0.0.0.0
+VITE_PUBLIC_ORIGIN=http://192.168.1.42:8081
+ALLOWED_ORIGINS=http://192.168.1.42:8081
+```
+
+Rebuild the frontend because `VITE_PUBLIC_ORIGIN` is compiled into it, then
+open `http://192.168.1.42:8081` on every device:
+
+```bash
+docker compose up -d --build --wait
+```
+
+Do not commit a real LAN address or `.env`. When the check is over, stop the
+stack or restore `FRONTEND_BIND=127.0.0.1`.
+
+Automated multiplayer coverage uses an isolated PostgreSQL database and five
+independent browser contexts:
+
+```bash
+npm --prefix frontend run test:e2e
+```
+
+When Docker is unavailable, the runner falls back to local PostgreSQL, Go and
+Vite processes in a temporary directory and removes them on exit.
+
+### Manual development without the full stack
+
+You need Go 1.25+, Node 20+ and PostgreSQL. Run the backend from `backend/`
+because it loads `backend/.env`, and run Vite from `frontend/`:
+
+```bash
+docker compose up -d db
+
+cd backend
+cp .env.example .env
+go run ./cmd/server
+
+cd ../frontend
+cp .env.example .env
+npm install
+npm run dev
+```
+
+For Vite over Wi-Fi, set `VITE_HOST_IP` and `VITE_PUBLIC_ORIGIN` in
+`frontend/.env`, and add the exact `http://LAN-IP:5173` origin to backend
+`ALLOWED_ORIGINS`.
 
 **Already have Postgres locally?** Skip `docker compose` and run migrations
 yourself:
@@ -46,15 +86,6 @@ createdb -U postgres memes
 psql -d memes -f backend/migrations/001_init.sql
 ```
 
-For a full containerized smoke test, run:
-
-```bash
-docker compose up -d --build
-```
-
-That starts `db`, `backend`, and `frontend` together. The frontend is then on
-`http://127.0.0.1:8081`, backend on `http://127.0.0.1:8080`.
-
 ---
 
 ## Local testing walkthrough
@@ -63,25 +94,40 @@ A multiplayer game can't be sanity-checked from one window. Here's the
 minimum setup to verify a build end-to-end before pushing.
 
 **Device count:**
-- **2 minimum** — laptop (browser 1 = creator) + phone or second laptop (browser 2 = joiner). Enough to play a real round.
-- **3 to cover everything** — add a third device (TV / second monitor / iPad) on `/match/<code>/table` to confirm the read-only table view works without taking a player slot.
+- **2 minimum** — one organizer and one player are enough for a real round.
+- **3 for the shared-screen case** — open `/match/<code>/table` on a TV,
+  laptop, tablet or another phone. It remains optional and takes no player slot.
+- Remote and hybrid games use the same shared table; every player can switch
+  between their private hand and that table without a dedicated TV.
 
 **Setup (once):**
 1. All devices on the same Wi-Fi.
-2. Find your laptop's LAN IP: `ip route get 1 | awk '{print $7; exit}'` (Linux) or System Settings → Network on macOS.
-3. In `frontend/.env` set `VITE_HOST_IP=<that IP>` (e.g. `192.168.1.42`). Save and restart `npm run dev`.
-4. On the phone, open `http://<that IP>:5173/`. Bookmark it — you'll need it again.
-5. Backend should be running on `:8080` and bind `0.0.0.0` (default in `.env.example`).
+2. Find your computer's LAN IP in System Settings → Network on macOS, with
+   `ip route get 1` on Linux, or `ipconfig` on Windows.
+3. Use the Compose LAN values above and open `http://<LAN-IP>:8081/` on phones.
+4. Keep the backend port private; the frontend nginx proxies HTTP and WebSocket traffic.
 
 **Smoke-test script (≈ 3 minutes):**
-1. **Create** — On laptop, `/` → "Create match", enter the organizer name "Laptop", choose 3 players, "By situations" = 3 (short game), `leader_only`, and create. The creator is already the host player and lands in the lobby.
-2. **Invite** — Copy the invite link from the lobby or show its QR. Scan it on the phone. The phone should land on `/match/<code>` (name input), not on a "match not found" page. If it shows the laptop hostname, your `VITE_HOST_IP` isn't picked up — restart Vite.
+1. **Create** — On the first device, choose "Создать игру", enter the organizer
+   name, set the actual player count and use the five-situation minimum for a short game.
+2. **Invite** — Copy the invite link from the lobby or show its QR. Scan it on
+   the phone. The phone should land on `/match/<code>` (name input), not on a
+   "match not found" page. If the link contains `localhost`, verify
+   `VITE_PUBLIC_ORIGIN` and rebuild the frontend.
 3. **Join** — On phone, enter "Phone" and join. Both names should appear in the lobby on both devices within 1 second (WebSocket).
-4. **Optional table view** — On the third device (or another tab), open `http://<IP>:5173/match/<code>/table`. While the match is in the lobby, the table view shows a QR for joining. The QR disappears after start because the player roster is then locked. The table view itself should not appear in the player list.
-5. **Start** — Click "Start game" on the laptop. Both phones see a hand of 6 cards; one is the leader (no card to play, just waits).
-6. **Round 1** — Non-leader picks a meme → submit. The submission count goes up. Leader sees anonymous submissions and picks a winner; authors are revealed only after the round. In voting mode, a player cannot vote for their own meme. Score updates everywhere.
+4. **Optional table view** — Open `http://<LAN-IP>:8081/match/<code>/table`
+   on any extra screen. The lobby shows a join QR; the table must not appear in the player list.
+5. **Start** — The organizer starts only after the configured roster is full.
+   The rotating leader waits on the table; every other player starts on a private hand.
+6. **Round 1** — After a player submits, their named meme appears immediately
+   and their screen switches to "Общий стол". They may reopen "Моя рука" to
+   inspect the remaining five cards, but cannot change the submitted meme.
+   Decision controls appear only after every eligible player submits. The
+   leader chooses in `leader_only`; in `vote_only`, non-leaders vote and cannot
+   vote for their own submission.
 7. **Round 2** — Verify the leader rotated. Repeat.
-8. **Round 3** — Final round. After leader pick, match auto-completes and all clients land on the results page with final scores.
+8. **Finish** — After the configured limit, all clients show final standings,
+   named history for every round, skipped-round markers and a public "Новая игра" link.
 
 **Things to watch:**
 - The browser console (F12) on each device — should be silent except WS open/close lines.
@@ -171,11 +217,11 @@ frontend/
     hooks/useMatchState.ts      # REST + WS subscription hook
     ui/pages/
       HomePage, CreateMatchPage, JoinByCodePage, JoinMatchPage,
-      LobbyPage, PlayPage, TableViewPage, ResultsPage, ProfilePage,
+      LobbyPage, PlayPage, TableViewPage, ResultsPage,
       AdminPage
     ui/components/
-      InviteLink (QR-code), PlayerBadge, AFKWarningModal,
-      ConnectionIndicator
+      InviteLink (QR-code), MemeCarousel, SharedTable, GameDrawer,
+      ConnectionIndicator, GameResults
 deploy/
   backup.sh                     # on-demand pg_dump + uploads archive
   nginx.conf.example            # reverse-proxy sample (TLS, /api/v1, /static)
@@ -207,6 +253,8 @@ docker-compose.yml              # full stack: db, backend, frontend, backup
 | `TELEGRAM_BOT_TOKEN` | Optional bot token for suggestion notifications | *(empty)* |
 | `TELEGRAM_CHAT_ID` | Optional chat id for suggestion notifications | *(empty)* |
 | `STORAGE_DIR` | Directory for uploaded memes | `static/uploads/memes` |
+| `TRUST_PROXY_HEADERS` | Trust proxy-set client IP/scheme; enable only behind the bundled/hardened nginx | `false` |
+| `ALLOWED_ORIGINS` | Comma-separated exact extra browser origins for Vite/LAN | *(empty)* |
 | `DISABLE_AUTO_MIGRATE` | Set to `true` to skip applying embedded migrations on startup (recovery only) | *(empty)* |
 
 ### Frontend `frontend/.env`
@@ -216,6 +264,7 @@ docker-compose.yml              # full stack: db, backend, frontend, backup
 | `VITE_API_BASE` | Full API URL (highest priority) | *(empty)* |
 | `VITE_HOST_IP` | LAN IP for dev on phone-WiFi | *(empty)* |
 | `VITE_API_PORT` | API port paired with `VITE_HOST_IP` | *(empty)* |
+| `VITE_PUBLIC_ORIGIN` | Exact frontend origin embedded into invite links and QR codes | *(empty)* |
 
 Resolution order in the browser: `VITE_API_BASE` → `VITE_HOST_IP:VITE_API_PORT`
 → same hostname with backend port `8080` when running the Vite dev server on
@@ -374,5 +423,6 @@ See `deploy/README.md` for a step-by-step guide covering:
   imagemagick pipeline is trivial to add later if needed.
 - **No S3 storage backend yet.** The `storage.Storage` interface is ready; a
   second implementation is a straightforward future PR.
-- **No rate limiting.** A single-tenant party game doesn't need it; nginx in
-  front can add basic limits if you're worried.
+- **Rate limiting is single-node and in memory.** It protects room discovery,
+  create/join and suggestions on one server; a future multi-instance deploy
+  will need a shared limiter.
