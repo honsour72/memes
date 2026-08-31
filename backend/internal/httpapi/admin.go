@@ -162,7 +162,7 @@ func (a *Admin) handleLogin(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   int(adminSessionTTL.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   adminCookieSecure(r),
 	})
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
 }
@@ -180,9 +180,13 @@ func (a *Admin) handleLogout(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   adminCookieSecure(r),
 	})
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
+}
+
+func adminCookieSecure(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
 }
 
 func (a *Admin) handleSession(w http.ResponseWriter, r *http.Request) {
