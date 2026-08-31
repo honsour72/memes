@@ -65,4 +65,12 @@ case "$metrics_status" in
     ;;
 esac
 
+for blocked_path in "/.env" "/.git/HEAD" "/config.json"; do
+  blocked_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$base_url$blocked_path")"
+  if [[ "$blocked_status" != "404" ]]; then
+    echo "Public $blocked_path returned $blocked_status; expected 404" >&2
+    exit 1
+  fi
+done
+
 echo "Production smoke passed for $base_url"
