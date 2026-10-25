@@ -124,11 +124,19 @@ func TestDeleteTagArchivesWithoutRemovingContentLinks(t *testing.T) {
 	if !linkExists {
 		t.Fatal("archiving a tag removed its meme link")
 	}
-	if len(adminTags) != 1 {
-		t.Fatalf("admin tags: got %d, want archived tag to remain visible", len(adminTags))
+	archivedVisible := false
+	for _, tag := range adminTags {
+		if tag.ID == tagID {
+			archivedVisible = true
+		}
 	}
-	if len(publicTags) != 0 {
-		t.Fatalf("public tags: got %d, want archived tag hidden", len(publicTags))
+	if !archivedVisible {
+		t.Fatal("archived tag is missing from admin tags")
+	}
+	for _, tag := range publicTags {
+		if tag.ID == tagID {
+			t.Fatal("archived tag is present in public tags")
+		}
 	}
 }
 

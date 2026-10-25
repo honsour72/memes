@@ -9,6 +9,7 @@ import (
 
 // MatchState is the full state sent to clients (lobby, play, table).
 type MatchState struct {
+	ServerTime   time.Time            `json:"serverTime"`
 	Match        MatchStateMatch      `json:"match"`
 	Players      []MatchStatePlayer   `json:"players"`
 	CurrentRound *MatchStateRound     `json:"currentRound,omitempty"`
@@ -17,20 +18,21 @@ type MatchState struct {
 }
 
 type MatchStateMatch struct {
-	ID               string     `json:"id"`
-	Code             string     `json:"code"`
-	Status           string     `json:"status"`
-	HostPlayerID     string     `json:"hostPlayerId,omitempty"`
-	GameStartedAt    *time.Time `json:"gameStartedAt,omitempty"`
-	MaxPlayers       int        `json:"maxPlayers"`
-	CardHandSize     int        `json:"cardHandSize"`
-	SituationLimit   *int       `json:"situationLimit,omitempty"`
-	TimeLimitSeconds *int       `json:"timeLimitSeconds,omitempty"`
-	WinnerMode       string     `json:"winnerMode"`
-	AllowedTagIDs    []string   `json:"allowedTagIds"`
-	MemeTagIDs       []string   `json:"memeTagIds"`
-	SituationTagIDs  []string   `json:"situationTagIds"`
-	SituationTagMode string     `json:"situationTagMode"`
+	ID                    string     `json:"id"`
+	Code                  string     `json:"code"`
+	Status                string     `json:"status"`
+	HostPlayerID          string     `json:"hostPlayerId,omitempty"`
+	GameStartedAt         *time.Time `json:"gameStartedAt,omitempty"`
+	MaxPlayers            int        `json:"maxPlayers"`
+	CardHandSize          int        `json:"cardHandSize"`
+	SituationLimit        *int       `json:"situationLimit,omitempty"`
+	TimeLimitSeconds      *int       `json:"timeLimitSeconds,omitempty"`
+	RoundTimeLimitSeconds int        `json:"roundTimeLimitSeconds"`
+	WinnerMode            string     `json:"winnerMode"`
+	AllowedTagIDs         []string   `json:"allowedTagIds"`
+	MemeTagIDs            []string   `json:"memeTagIds"`
+	SituationTagIDs       []string   `json:"situationTagIds"`
+	SituationTagMode      string     `json:"situationTagMode"`
 }
 
 type MatchStatePlayer struct {
@@ -48,6 +50,7 @@ type MatchStateRound struct {
 	LeaderPlayerID     string                 `json:"leaderPlayerId"`
 	SituationText      string                 `json:"situationText"`
 	Status             string                 `json:"status"`
+	DeadlineAt         *time.Time             `json:"deadlineAt,omitempty"`
 	Submissions        []MatchStateSubmission `json:"submissions,omitempty"` // public submitted memes with author names
 	SubmittedPlayerIDs []string               `json:"submittedPlayerIds"`    // who has submitted, always present
 	SubmittedCount     int                    `json:"submittedCount"`        // number of submissions so far
@@ -97,17 +100,19 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 		situationTagMode = "only_selected"
 	}
 	state := MatchState{
+		ServerTime: time.Now().UTC(),
 		Match: MatchStateMatch{
-			ID:               m.ID,
-			Code:             m.Code,
-			Status:           m.Status,
-			MaxPlayers:       m.MaxPlayers,
-			CardHandSize:     m.CardHandSize,
-			WinnerMode:       m.WinnerMode,
-			AllowedTagIDs:    tagIDs,
-			MemeTagIDs:       memeTagIDs,
-			SituationTagIDs:  situationTagIDs,
-			SituationTagMode: situationTagMode,
+			ID:                    m.ID,
+			Code:                  m.Code,
+			Status:                m.Status,
+			MaxPlayers:            m.MaxPlayers,
+			CardHandSize:          m.CardHandSize,
+			RoundTimeLimitSeconds: m.RoundTimeLimitSeconds,
+			WinnerMode:            m.WinnerMode,
+			AllowedTagIDs:         tagIDs,
+			MemeTagIDs:            memeTagIDs,
+			SituationTagIDs:       situationTagIDs,
+			SituationTagMode:      situationTagMode,
 		},
 		Players: make([]MatchStatePlayer, 0, len(players)),
 	}
@@ -168,6 +173,10 @@ func buildMatchState(ctx context.Context, s *store.Store, m *store.Match, player
 			SubmittedPlayerIDs: make([]string, 0, len(submissions)),
 			SubmittedCount:     len(submissions),
 			PlayerCount:        nonLeaderCount,
+		}
+		if m.RoundTimeLimitSeconds > 0 && currentRound.StartedAt.Valid {
+			deadline := currentRound.StartedAt.Time.Add(time.Duration(m.RoundTimeLimitSeconds) * time.Second)
+			r.DeadlineAt = &deadline
 		}
 
 		r.Submissions = make([]MatchStateSubmission, 0, len(submissions))

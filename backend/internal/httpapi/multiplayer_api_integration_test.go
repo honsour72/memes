@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"testing"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
@@ -46,6 +47,22 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 			host, participants, code := createFullMatch(t, server.Client(), server.URL, tt.winnerMode)
 			matchURL := server.URL + apiV1Prefix + "/matches/" + code
 			doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, matchURL+"/start", host.Token, nil, http.StatusOK, nil)
+			started := fetchMultiplayerState(t, server.Client(), matchURL, "")
+			if started.Match.RoundTimeLimitSeconds != 60 || started.CurrentRound == nil || started.CurrentRound.DeadlineAt == nil {
+				t.Fatalf("default round timer missing: %+v", started)
+			}
+			remaining := started.CurrentRound.DeadlineAt.Sub(started.ServerTime)
+			if remaining < 55*time.Second || remaining > 60*time.Second {
+				t.Fatalf("initial remaining time = %s, want about 60s", remaining)
+			}
+			// A soft deadline must not reject late submissions, votes or leader picks.
+			if _, err := db.Exec(`UPDATE rounds SET started_at = now() - interval '2 minutes' WHERE id = $1`, started.CurrentRound.ID); err != nil {
+				t.Fatal(err)
+			}
+			expired := fetchMultiplayerState(t, server.Client(), matchURL, "")
+			if expired.CurrentRound.DeadlineAt == nil || !expired.CurrentRound.DeadlineAt.Before(expired.ServerTime) {
+				t.Fatalf("expected an expired soft timer: %+v", expired.CurrentRound)
+			}
 
 			submittedMemeIDs := make(map[string]string, len(participants))
 			for i := range participants {
@@ -202,6 +219,26 @@ func TestMultiplayerAPIRoundFlow(t *testing.T) {
 			}
 			if historyWinnerID != winnerID {
 				t.Fatalf("history winner = %q, scored winner = %q", historyWinnerID, winnerID)
+			}
+		})
+	}
+}
+
+func TestMatchRoundTimerPersistsCustomDurationOrDisabledSetting(t *testing.T) {
+	db := openMultiplayerIntegrationDB(t, "custom_round_timer_test")
+	server := httptest.NewServer(NewAppWithGame(db).Handler())
+	t.Cleanup(server.Close)
+	for _, seconds := range []int{0, 90} {
+		t.Run(fmt.Sprint(seconds), func(t *testing.T) {
+			var created playerSessionResponse
+			doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, server.URL+apiV1Prefix+"/matches", "", map[string]any{
+				"displayName": "Host", "maxPlayers": 2, "cardHandSize": 3,
+				"limitType": "situations", "situationLimit": 5, "situationTagMode": "any",
+				"roundTimeLimitSeconds": seconds,
+			}, http.StatusCreated, &created)
+			state := fetchMultiplayerState(t, server.Client(), server.URL+apiV1Prefix+"/matches/"+created.Match.Code, "")
+			if created.Match.RoundTimeLimitSeconds != seconds || state.Match.RoundTimeLimitSeconds != seconds {
+				t.Fatalf("timer setting was not persisted: created=%d stored=%d want=%d", created.Match.RoundTimeLimitSeconds, state.Match.RoundTimeLimitSeconds, seconds)
 			}
 		})
 	}

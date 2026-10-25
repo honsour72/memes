@@ -23,8 +23,8 @@ docker compose up -d --build --wait
 curl --fail http://127.0.0.1:8081/health
 ```
 
-Open `http://127.0.0.1:8081`. The backend applies the single baseline migration
-`backend/migrations/001_init.sql` on startup. PostgreSQL and the backend stay
+Open `http://127.0.0.1:8081`. The backend applies the baseline and any pending
+additive migrations from `backend/migrations/` on startup. PostgreSQL and the backend stay
 on loopback; browsers use the frontend nginx as a same-origin proxy.
 
 For phones on the same Wi-Fi, replace `192.168.1.42` with the computer's real

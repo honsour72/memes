@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -212,6 +213,24 @@ func TestCreateMatch_InvalidWinnerMode(t *testing.T) {
 	}
 }
 
+func TestCreateMatchRejectsInvalidRoundTimeLimit(t *testing.T) {
+	for _, limit := range []int{-1, 1, 601} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			db, _, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			body := fmt.Sprintf(`{"displayName":"Alice","maxPlayers":4,"cardHandSize":6,"limitType":"situations","situationLimit":10,"situationTagMode":"any","roundTimeLimitSeconds":%d}`, limit)
+			recorder := httptest.NewRecorder()
+			NewAppWithGame(db).Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/matches", strings.NewReader(body)))
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("invalid round time limit %d: status %d, body %s", limit, recorder.Code, recorder.Body.String())
+			}
+		})
+	}
+}
+
 func TestCreateMatch_WithSeparateTagModes(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -227,13 +246,13 @@ func TestCreateMatch_WithSeparateTagModes(t *testing.T) {
 		WithArgs(`{"tag-sit"}`, "situation").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO matches \(code, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode\)`).
-		WithArgs(sqlmock.AnyArg(), 4, 6, sqlmock.AnyArg(), sqlmock.AnyArg(), "leader_only", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "any").
+	mock.ExpectQuery(`INSERT INTO matches \(code, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, round_time_limit_seconds\)`).
+		WithArgs(sqlmock.AnyArg(), 4, 6, sqlmock.AnyArg(), sqlmock.AnyArg(), "leader_only", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "any", 60).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
 			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids",
-			"meme_tag_ids", "situation_tag_ids", "situation_tag_mode", "created_at",
-		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{tag-old}", "{tag-meme}", "{tag-sit}", "any", now))
+			"meme_tag_ids", "situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{tag-old}", "{tag-meme}", "{tag-sit}", "any", now, 60))
 	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
 		WithArgs("match-1", "Alice", byteSliceLength(32), 1).
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -310,8 +329,8 @@ func TestCreateMatch_WithHostSession(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
 			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
-			"situation_tag_ids", "situation_tag_mode", "created_at",
-		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+			"situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now, 60))
 	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
 		WithArgs("match-1", "Alice", byteSliceLength(32), 1).
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -392,8 +411,8 @@ func TestJoinMatch_ReturnsPlayerSession(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
 			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
-			"situation_tag_ids", "situation_tag_mode", "created_at",
-		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, "player-1", 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+			"situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, "player-1", 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now, 60))
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT status, max_players,.*FROM matches.*FOR UPDATE`).
 		WithArgs("match-1").
@@ -451,8 +470,8 @@ func TestJoinMatch_RejectsNewPlayerAfterStart(t *testing.T) {
 				WillReturnRows(sqlmock.NewRows([]string{
 					"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
 					"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
-					"situation_tag_ids", "situation_tag_mode", "created_at",
-				}).AddRow("match-1", "ABC12345", status, now, "player-1", 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+					"situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+				}).AddRow("match-1", "ABC12345", status, now, "player-1", 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now, 60))
 
 			app := NewAppWithGame(db)
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/matches/ABC12345/join", bytes.NewBufferString(`{"displayName":"Bob"}`))

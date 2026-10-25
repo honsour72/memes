@@ -191,7 +191,7 @@ describe("PlayPage", () => {
     expect(screen.getByRole("button", { name: "Мем 2" }).getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("shows named submissions live but no decision controls before decision", () => {
+  it("shows submissions live without author captions or premature decision controls", () => {
     setHook({
       state: {
         ...baseState,
@@ -207,7 +207,7 @@ describe("PlayPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Общий стол" }));
 
     expect(screen.getByRole("img", { name: "Мем Host" })).toBeTruthy();
-    expect(screen.getByText("Host")).toBeTruthy();
+    expect(screen.queryByText("Host")).toBeNull();
     expect(screen.queryByRole("button", { name: "Проголосовать" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Выбрать победителя" })).toBeNull();
   });
@@ -228,12 +228,12 @@ describe("PlayPage", () => {
     });
     renderPage();
 
-    const ownCard = screen.getByRole("button", { name: "Мем Alice" });
+    const ownCard = screen.getByRole("button", { name: "Мем 1" });
     expect(ownCard.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(ownCard);
     expect(screen.queryByRole("button", { name: "Проголосовать" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Мем Host" }));
+    fireEvent.click(screen.getByRole("button", { name: "Мем 2" }));
     expect(screen.getByRole("button", { name: "Проголосовать" })).toBeTruthy();
   });
 

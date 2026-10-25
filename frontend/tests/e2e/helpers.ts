@@ -4,6 +4,7 @@ export type PlayerHandle = {
   name: string;
   context: BrowserContext;
   page: Page;
+  submittedMemeTitle?: string;
 };
 
 export type CreatedRoom = {
@@ -24,7 +25,7 @@ export async function createRoom(
 
   await page.getByLabel("Имя организатора").fill("Host");
   await page.getByRole("spinbutton", { name: "Количество игроков", exact: true }).fill(String(playerCount));
-  await page.getByText("Настройки игры", { exact: true }).click();
+  await page.getByText("Дополнительные настройки", { exact: true }).click();
   await page.getByRole("spinbutton", { name: "Количество ситуаций", exact: true }).fill(String(situationCount));
   if (winnerMode === "vote_only") {
     await page.getByRole("button", { name: "Только голосование" }).click();
@@ -93,11 +94,12 @@ export async function submitForNonLeaders(
   for (const [index, player] of eligible.entries()) {
     const hand = player.page.getByRole("group", { name: "Моя рука" });
     await expect(hand).toBeVisible();
+    player.submittedMemeTitle = (await hand.getByRole("button").first().getAttribute("aria-label"))!;
     await hand.getByRole("button").first().click();
     await player.page.getByRole("button", { name: "Отправить мем" }).click();
 
     await expect(player.page.getByRole("button", { name: "Общий стол" })).toHaveAttribute("aria-pressed", "true");
-    await expect(table.getByRole("button", { name: `Мем ${player.name}` })).toBeVisible();
+    await expect(submissionCard(table, player)).toBeVisible();
     await expect(table.getByRole("button", { name: /^Мем / })).toHaveCount(index + 1);
 
     await player.page.getByRole("button", { name: "Моя рука" }).click();
@@ -108,6 +110,11 @@ export async function submitForNonLeaders(
   }
 
   return eligible;
+}
+
+export function submissionCard(page: Page, player: PlayerHandle) {
+  if (!player.submittedMemeTitle) throw new Error(`${player.name} has not submitted a meme`);
+  return page.getByRole("button").filter({ has: page.getByRole("img", { name: player.submittedMemeTitle, exact: true }) });
 }
 
 export async function closeExtraContexts(players: PlayerHandle[], tableContext: BrowserContext): Promise<void> {

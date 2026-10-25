@@ -35,21 +35,22 @@ func New(db *sql.DB) *Store {
 }
 
 type Match struct {
-	ID               string
-	Code             string
-	Status           string
-	GameStartedAt    sql.NullTime
-	HostPlayerID     sql.NullString
-	MaxPlayers       int
-	CardHandSize     int
-	SituationLimit   sql.NullInt32
-	TimeLimitSeconds sql.NullInt32
-	WinnerMode       string
-	AllowedTagIDs    []string
-	MemeTagIDs       []string
-	SituationTagIDs  []string
-	SituationTagMode string
-	CreatedAt        time.Time
+	ID                    string
+	Code                  string
+	Status                string
+	GameStartedAt         sql.NullTime
+	HostPlayerID          sql.NullString
+	MaxPlayers            int
+	CardHandSize          int
+	SituationLimit        sql.NullInt32
+	TimeLimitSeconds      sql.NullInt32
+	RoundTimeLimitSeconds int
+	WinnerMode            string
+	AllowedTagIDs         []string
+	MemeTagIDs            []string
+	SituationTagIDs       []string
+	SituationTagMode      string
+	CreatedAt             time.Time
 }
 
 func (m *Match) MemeTagIDsForSelection() []string {
@@ -135,15 +136,16 @@ type CompletedRoundResult struct {
 }
 
 type CreateMatchParams struct {
-	MaxPlayers       int
-	CardHandSize     int
-	SituationLimit   *int
-	TimeLimitSeconds *int
-	WinnerMode       string
-	AllowedTagIDs    []string
-	MemeTagIDs       []string
-	SituationTagIDs  []string
-	SituationTagMode string
+	MaxPlayers            int
+	CardHandSize          int
+	SituationLimit        *int
+	TimeLimitSeconds      *int
+	RoundTimeLimitSeconds int
+	WinnerMode            string
+	AllowedTagIDs         []string
+	MemeTagIDs            []string
+	SituationTagIDs       []string
+	SituationTagMode      string
 }
 
 type matchQueryRower interface {
@@ -176,10 +178,10 @@ func createMatch(ctx context.Context, db matchQueryRower, p CreateMatchParams) (
 		p.SituationTagMode = "only_selected"
 	}
 	row := db.QueryRowContext(ctx, `
-		INSERT INTO matches (code, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-		RETURNING id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at
-	`, code, p.MaxPlayers, p.CardHandSize, situationLimit, timeLimit, p.WinnerMode, pq.Array(tagIDs), pq.Array(memeTagIDs), pq.Array(situationTagIDs), p.SituationTagMode)
+		INSERT INTO matches (code, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, round_time_limit_seconds)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		RETURNING id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at, round_time_limit_seconds
+	`, code, p.MaxPlayers, p.CardHandSize, situationLimit, timeLimit, p.WinnerMode, pq.Array(tagIDs), pq.Array(memeTagIDs), pq.Array(situationTagIDs), p.SituationTagMode, p.RoundTimeLimitSeconds)
 	return scanMatch(row)
 }
 
@@ -221,7 +223,7 @@ func (s *Store) CreateMatchWithHost(ctx context.Context, p CreateMatchParams, di
 
 func (s *Store) GetMatchByCode(ctx context.Context, code string) (*Match, error) {
 	row := s.DB.QueryRowContext(ctx, `
-		SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at
+		SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at, round_time_limit_seconds
 		FROM matches WHERE code = $1
 	`, code)
 	return scanMatch(row)
@@ -229,7 +231,7 @@ func (s *Store) GetMatchByCode(ctx context.Context, code string) (*Match, error)
 
 func (s *Store) GetMatchByID(ctx context.Context, id string) (*Match, error) {
 	row := s.DB.QueryRowContext(ctx, `
-		SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at
+		SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at, round_time_limit_seconds
 		FROM matches WHERE id = $1
 	`, id)
 	return scanMatch(row)
@@ -240,7 +242,7 @@ func scanMatch(row *sql.Row) (*Match, error) {
 	var gameStartedAt sql.NullTime
 	if err := row.Scan(
 		&m.ID, &m.Code, &m.Status, &gameStartedAt, &m.HostPlayerID, &m.MaxPlayers, &m.CardHandSize,
-		&m.SituationLimit, &m.TimeLimitSeconds, &m.WinnerMode, pq.Array(&m.AllowedTagIDs), pq.Array(&m.MemeTagIDs), pq.Array(&m.SituationTagIDs), &m.SituationTagMode, &m.CreatedAt,
+		&m.SituationLimit, &m.TimeLimitSeconds, &m.WinnerMode, pq.Array(&m.AllowedTagIDs), pq.Array(&m.MemeTagIDs), pq.Array(&m.SituationTagIDs), &m.SituationTagMode, &m.CreatedAt, &m.RoundTimeLimitSeconds,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil

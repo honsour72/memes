@@ -23,8 +23,8 @@ function groupByScore(players: MatchStatePlayer[]): ScoreGroup[] {
 
 export const ResultsPodium: React.FC<{ players: MatchStatePlayer[] }> = ({ players }) => {
   const groups = groupByScore(players);
-  const podiumGroups = groups.slice(0, 3);
-  const remainingGroups = groups.slice(3);
+  const podiumGroups = groups.filter((group) => group.place <= 3);
+  const remainingGroups = groups.filter((group) => group.place > 3);
   const visualOrder = [2, 1, 3];
 
   return (
@@ -47,6 +47,10 @@ export const ResultsPodium: React.FC<{ players: MatchStatePlayer[] }> = ({ playe
           );
         })}
       </div>
+
+      {groups.some((group) => group.players.length > 1) && (
+        <p className="muted results-tie-note">При равном счёте игроки делят место. Следующее место учитывает всех игроков выше.</p>
+      )}
 
       {remainingGroups.length > 0 && (
         <ol className="results-rest-list" aria-label="Остальные игроки">

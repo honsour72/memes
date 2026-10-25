@@ -6,9 +6,9 @@ package migrations
 
 import "embed"
 
-// FS contains every *.sql file in this directory at build time. Files are
-// The project currently keeps a single schema-only migration. Game content
-// is managed manually through the admin panel.
+// FS contains every *.sql migration in this directory at build time.
+// The baseline is followed by additive migrations for released installations.
+// Game content is managed through the admin panel.
 //
 //go:embed *.sql
 var FS embed.FS

@@ -9,6 +9,7 @@ type MemeImageProps = {
 
 export const MemeImage = ({ src, alt, className }: MemeImageProps) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 
   if (!src || failedSrc === src) {
     return (
@@ -24,11 +25,21 @@ export const MemeImage = ({ src, alt, className }: MemeImageProps) => {
   }
 
   return (
-    <img
-      className={className}
-      src={resolveMediaURL(src)}
-      alt={alt}
-      onError={() => setFailedSrc(src)}
-    />
+    <span className={["meme-image", className].filter(Boolean).join(" ")} aria-busy={loadedSrc !== src}>
+      <img
+        className="meme-image-content"
+        src={resolveMediaURL(src)}
+        alt={alt}
+        decoding="async"
+        onLoad={() => setLoadedSrc(src)}
+        onError={() => setFailedSrc(src)}
+      />
+      {loadedSrc !== src && (
+        <span className="meme-image-loading" role="status">
+          <span className="meme-image-spinner" aria-hidden="true" />
+          Загружаем мем…
+        </span>
+      )}
+    </span>
   );
 };

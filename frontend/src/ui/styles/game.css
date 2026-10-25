@@ -13,7 +13,6 @@
   gap: 1rem;
   min-height: 4.25rem;
   padding: 0.65rem max(1rem, calc((100vw - 1280px) / 2));
-  border-bottom: 1px solid var(--strong-line);
   background: color-mix(in srgb, var(--body-bg) 94%, transparent);
   backdrop-filter: blur(12px);
 }
@@ -111,7 +110,6 @@
 .play-action-error {
   margin: 0;
   padding: 0.8rem 1rem;
-  border-left: 4px solid var(--accent);
   background: var(--bg-soft);
 }
 
@@ -256,35 +254,105 @@
   line-height: 1;
 }
 
+.meme-image {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+
+.meme-image-content {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.meme-image[aria-busy="false"] .meme-image-content {
+  animation: fadeIn 200ms ease both;
+}
+
+.meme-image-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.meme-image-spinner {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--line);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: imageLoading 800ms linear infinite;
+}
+
+@keyframes imageLoading {
+  to { transform: rotate(360deg); }
+}
+
+.round-situation-enter {
+  animation: fadeInUp 280ms ease both;
+}
+
 .round-header {
   padding: clamp(1rem, 3vw, 2rem) 0;
-  border-top: 1px solid var(--strong-line);
-  border-bottom: 1px solid var(--strong-line);
+  scroll-margin-top: 5rem;
 }
 
 .round-header p {
-  margin: 0 0 0.75rem;
+  margin: 0;
+}
+
+.round-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.round-timer {
+  padding: 0.35rem 0.65rem;
+  background: var(--accent-soft);
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.round-timer-expired {
+  color: var(--danger);
+  background: var(--surface);
 }
 
 .round-header h1 {
-  max-width: 28ch;
+  max-width: 48ch;
   margin: 0;
-  font-size: clamp(1.8rem, 5.5vw, 4.8rem);
+  font-size: clamp(1.25rem, 2.5vw, 2.25rem);
   font-weight: 750;
-  line-height: 0.98;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
 .meme-carousel {
   display: grid;
-  grid-auto-columns: min(82vw, 520px);
+  grid-auto-columns: min(72vw, 320px);
   grid-auto-flow: column;
   gap: 0.75rem;
   width: 100%;
-  padding: 0.25rem max(0px, calc((100% - min(82vw, 520px)) / 2)) 1rem;
+  padding: 0.25rem 0.25rem 1rem;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  scroll-padding-inline: max(0px, calc((100% - min(82vw, 520px)) / 2));
+  scroll-padding-inline: 0.25rem;
   scroll-snap-type: inline mandatory;
 }
 
@@ -300,12 +368,13 @@
   cursor: pointer;
   overflow: hidden;
   text-align: left;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
 .meme-carousel-card {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  min-height: clamp(320px, 58dvh, 620px);
+  min-height: 0;
   scroll-snap-align: center;
 }
 
@@ -324,24 +393,24 @@
 .shared-table-image {
   display: block;
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 1;
   min-height: 0;
   object-fit: contain;
-  background: #0f100d;
+  background: var(--surface);
 }
 
 .meme-image-fallback.meme-carousel-image,
 .meme-image-fallback.shared-table-image {
   display: flex;
-  min-height: 180px;
+  min-height: 0;
 }
 
 .meme-carousel-caption,
-.shared-table-author {
+.shared-table-caption {
   display: block;
   min-height: var(--control-height);
   padding: 0.75rem 0.9rem;
-  border-top: 1px solid var(--border-subtle);
   font-size: 0.88rem;
   font-weight: 700;
 }
@@ -375,14 +444,14 @@
 
 .shared-table-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
   gap: clamp(0.5rem, 1.5vw, 1rem);
 }
 
 .shared-table-card {
   display: grid;
-  grid-template-rows: minmax(160px, 1fr) auto;
-  min-height: 250px;
+  min-height: 0;
+  animation: fadeInUp 240ms ease both;
 }
 
 .empty-table-message {
@@ -424,7 +493,6 @@
   justify-content: space-between;
   gap: 1rem;
   padding-bottom: 1rem;
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 .game-drawer-heading p,
@@ -454,7 +522,6 @@
   align-items: center;
   gap: 0.6rem;
   padding: 0.8rem 0;
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 .game-score-row > .btn-ghost {
@@ -478,9 +545,7 @@
 
 @media (min-width: 900px) {
   .meme-carousel {
-    grid-auto-columns: min(44vw, 560px);
-    padding-inline: max(0px, calc((100% - min(44vw, 560px)) / 2));
-    scroll-padding-inline: max(0px, calc((100% - min(44vw, 560px)) / 2));
+    grid-auto-columns: 320px;
   }
 }
 
@@ -495,8 +560,7 @@
   }
 
   .shared-table-card {
-    min-height: 210px;
-    grid-template-rows: minmax(130px, 1fr) auto;
+    min-height: 0;
   }
 }
 
@@ -771,7 +835,6 @@
 .player-row,
 .results-row {
   padding: 0.6rem 0;
-  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -979,7 +1042,6 @@
   gap: 1rem;
   margin-inline: clamp(1rem, 4vw, 4rem);
   padding-block: 1rem;
-  border-bottom: 1px solid var(--strong-line);
 }
 
 .public-table-toolbar > div {
@@ -1041,7 +1103,6 @@
 
 .table-lobby-roster {
   margin-top: clamp(2rem, 5vw, 5rem);
-  border-top: 1px solid var(--strong-line);
 }
 
 .table-lobby-roster-heading {
@@ -1050,7 +1111,6 @@
   justify-content: space-between;
   gap: 1rem;
   padding-block: 0.9rem;
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 .table-lobby-roster-heading h2 {
@@ -1104,7 +1164,6 @@
 .public-scoreboard {
   position: sticky;
   top: 1rem;
-  border-top: 1px solid var(--strong-line);
 }
 
 .public-scoreboard ol {
@@ -1115,7 +1174,6 @@
 
 .public-scoreboard li {
   padding: 0.8rem 0;
-  border-bottom: 1px solid var(--border-subtle);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
@@ -1127,14 +1185,13 @@
 
 .game-results-header {
   padding-bottom: clamp(1.5rem, 4vw, 3rem);
-  border-bottom: 1px solid var(--strong-line);
 }
 
 .game-results-header h1 {
   margin: 0.35rem 0 0;
   font-size: clamp(3rem, 8vw, 7rem);
-  line-height: 0.88;
-  letter-spacing: -0.07em;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
 }
 
 .game-results-winner {
@@ -1142,7 +1199,6 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.25rem 2rem;
   padding: clamp(1.5rem, 4vw, 3rem) 0;
-  border-bottom: 1px solid var(--strong-line);
 }
 
 .game-results-winner-label {
@@ -1178,7 +1234,6 @@
 
 .round-history-heading {
   padding-bottom: 1rem;
-  border-bottom: 1px solid var(--strong-line);
 }
 
 .round-history-heading h2 {
@@ -1217,7 +1272,7 @@
 
 .round-history-meme {
   display: grid;
-  grid-template-rows: minmax(200px, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
   min-width: 0;
   margin: 0;
   border: 1px solid var(--border-subtle);
@@ -1231,11 +1286,11 @@
 
 .round-history-image {
   width: 100%;
-  height: 100%;
-  min-height: 200px;
-  max-height: 380px;
+  height: auto;
+  aspect-ratio: 1;
+  min-height: 0;
   object-fit: contain;
-  background: #0f100d;
+  background: var(--surface);
 }
 
 .round-history-meme figcaption {

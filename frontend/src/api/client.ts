@@ -100,6 +100,7 @@ export async function createMatch(body: {
   limitType: "situations" | "playtime";
   situationLimit?: number;
   timeLimitMinutes?: number;
+  roundTimeLimitSeconds?: number;
   winnerMode?: string;
   allowedTagIds?: string[];
   memeTagIds?: string[];

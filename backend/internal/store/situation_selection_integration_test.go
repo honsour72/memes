@@ -23,15 +23,21 @@ func TestGetRandomSituationForMatchEnforcesExplicitTagSelection(t *testing.T) {
 		INSERT INTO tags (id, slug, label, applies_to, is_filterable, is_safe_default, requires_explicit_selection)
 		VALUES
 			($1, 'safe', 'Safe', 'situation', TRUE, TRUE, FALSE),
-			($2, 'nsfw', 'NSFW', 'situation', TRUE, FALSE, TRUE),
-			($3, 'private', 'Private', 'situation', TRUE, FALSE, TRUE);
-
+			($2, 'test-nsfw', 'NSFW', 'situation', TRUE, FALSE, TRUE),
+			($3, 'private', 'Private', 'situation', TRUE, FALSE, TRUE)
+	`, safeTagID, nsfwTagID, secondExplicitID); err != nil {
+		t.Fatalf("seed situation tags: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
 		INSERT INTO situations (id, text, is_active)
 		VALUES
-			($4, 'Safe situation', FALSE),
-			($5, 'Safe and NSFW situation', FALSE),
-			($6, 'Two explicit tags situation', FALSE);
-
+			($1, 'Safe situation', FALSE),
+			($2, 'Safe and NSFW situation', FALSE),
+			($3, 'Two explicit tags situation', FALSE)
+	`, safeSituationID, mixedSituationID, doubleExplicitID); err != nil {
+		t.Fatalf("seed situations: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
 		INSERT INTO situation_tags (situation_id, tag_id)
 		VALUES
 			($4, $1),

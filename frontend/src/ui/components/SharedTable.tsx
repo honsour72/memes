@@ -15,7 +15,6 @@ type SharedTableProps = {
 
 export const SharedTable = ({
   round,
-  players,
   selectedSubmissionId = null,
   onSelectSubmission,
   isSubmissionDisabled,
@@ -40,10 +39,8 @@ export const SharedTable = ({
         <p className="empty-table-message">Первый мем скоро появится.</p>
       ) : (
         <div className="shared-table-grid">
-          {submissions.map((submission) => {
-            const fallbackName = players.find((player) => player.id === submission.playerId)?.displayName;
-            const author = submission.playerName || fallbackName || "Игрок";
-            const label = `Мем ${author}`;
+          {submissions.map((submission, index) => {
+            const label = `Мем ${index + 1}`;
             const disabled = isSubmissionDisabled?.(submission) ?? false;
             const readOnly = !onSelectSubmission;
             const selected = submission.id === selectedSubmissionId;
@@ -65,7 +62,6 @@ export const SharedTable = ({
                   src={submission.meme.imageUrl}
                   alt={submission.meme.title?.trim() || label}
                 />
-                <span className="shared-table-author">{author}</span>
               </button>
             );
           })}

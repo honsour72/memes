@@ -623,8 +623,8 @@ func expectMatchByCodeWithWinnerMode(mock sqlmock.Sqlmock, code, matchID, hostID
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
 			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
-			"situation_tag_ids", "situation_tag_mode", "created_at",
-		}).AddRow(matchID, code, status, nil, hostID, 4, 6, 10, nil, winnerMode, "{}", "{}", "{}", "any", time.Now()))
+			"situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+		}).AddRow(matchID, code, status, nil, hostID, 4, 6, 10, nil, winnerMode, "{}", "{}", "{}", "any", time.Now(), 60))
 }
 
 func expectPlayerByToken(mock sqlmock.Sqlmock, hash []byte, playerID, matchID string, active bool) {

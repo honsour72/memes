@@ -42,7 +42,7 @@ func TestStartMatchNoSituationDoesNotMarkMatchInProgress(t *testing.T) {
 	ctx := context.Background()
 	engine := NewEngine(store.New(db), nil)
 
-	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at\s+FROM matches WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at, round_time_limit_seconds\s+FROM matches WHERE id = \$1`).
 		WithArgs("match-1").
 		WillReturnRows(matchRows("match-1", "{}"))
 	mock.ExpectQuery(`SELECT id, match_id, display_name, join_order, score, is_active, COALESCE\(current_hand_meme_ids, '\{\}'\), created_at\s+FROM players WHERE match_id = \$1 ORDER BY join_order`).
@@ -74,7 +74,7 @@ func TestStartMatchNotEnoughMemesDoesNotMarkMatchInProgress(t *testing.T) {
 	ctx := context.Background()
 	engine := NewEngine(store.New(db), nil)
 
-	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at\s+FROM matches WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at, round_time_limit_seconds\s+FROM matches WHERE id = \$1`).
 		WithArgs("match-1").
 		WillReturnRows(matchRows("match-1", "{tag-1}"))
 	mock.ExpectQuery(`SELECT id, match_id, display_name, join_order, score, is_active, COALESCE\(current_hand_meme_ids, '\{\}'\), created_at\s+FROM players WHERE match_id = \$1 ORDER BY join_order`).
@@ -232,8 +232,8 @@ func TestSkipRoundCompletesAnyActiveRoundWithoutWinner(t *testing.T) {
 				WillReturnRows(sqlmock.NewRows([]string{
 					"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
 					"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
-					"situation_tag_ids", "situation_tag_mode", "created_at",
-				}).AddRow("match-1", "ROOM", "in_progress", time.Now(), "host-1", 3, 6, 1, nil, "leader_only", "{}", "{}", "{}", "any", time.Now()))
+					"situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+				}).AddRow("match-1", "ROOM", "in_progress", time.Now(), "host-1", 3, 6, 1, nil, "leader_only", "{}", "{}", "{}", "any", time.Now(), 60))
 			mock.ExpectQuery(`SELECT situation_id FROM rounds WHERE match_id = \$1`).
 				WithArgs("match-1").
 				WillReturnRows(sqlmock.NewRows([]string{"situation_id"}).AddRow("situation-1"))
@@ -262,8 +262,8 @@ func expectEngineRound(mock sqlmock.Sqlmock, status string) {
 func matchRows(matchID, tagIDs string) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
-		"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids", "situation_tag_ids", "situation_tag_mode", "created_at",
-	}).AddRow(matchID, "ABC12345", "waiting_for_players", nil, "player-1", 3, 6, 15, nil, "leader_only", tagIDs, tagIDs, tagIDs, "only_selected", time.Now())
+		"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids", "situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+	}).AddRow(matchID, "ABC12345", "waiting_for_players", nil, "player-1", 3, 6, 15, nil, "leader_only", tagIDs, tagIDs, tagIDs, "only_selected", time.Now(), 60)
 }
 
 func playerRows(matchID string) *sqlmock.Rows {

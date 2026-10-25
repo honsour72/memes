@@ -75,6 +75,8 @@ export const TableViewPage = () => {
               roundIndex={currentRound.roundIndex}
               situationLimit={match.situationLimit}
               situation={currentRound.situationText}
+              deadlineAt={currentRound.deadlineAt}
+              serverTime={state.serverTime}
             />
             <div className="public-table-layout">
               <SharedTable round={currentRound} players={players} />

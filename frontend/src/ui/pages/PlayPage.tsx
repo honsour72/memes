@@ -317,6 +317,9 @@ export const PlayPage: React.FC = () => {
           roundIndex={round.roundIndex}
           situationLimit={state.match.situationLimit}
           situation={round.situationText}
+          viewKey={currentView}
+          deadlineAt={round.deadlineAt}
+          serverTime={state.serverTime}
         />
 
         {!isLeader && (

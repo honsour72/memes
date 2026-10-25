@@ -8,6 +8,7 @@ export interface MatchStateMatch {
   cardHandSize: number;
   situationLimit?: number;
   timeLimitSeconds?: number;
+  roundTimeLimitSeconds?: number;
   winnerMode: "leader_only" | "vote_only";
   allowedTagIds: string[];
   memeTagIds: string[];
@@ -57,6 +58,7 @@ export interface MatchStateRound {
   leaderPlayerId: string;
   situationText: string;
   status: string;
+  deadlineAt?: string;
   /** Submitted memes are visible on the shared table as soon as they arrive. */
   submissions?: MatchStateSubmission[];
   /** Player IDs who have already submitted — always present. */
@@ -81,6 +83,7 @@ export interface MatchStateLastRound {
 }
 
 export interface MatchState {
+  serverTime?: string;
   match: MatchStateMatch;
   players: MatchStatePlayer[];
   currentRound?: MatchStateRound | null;

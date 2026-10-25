@@ -31,11 +31,12 @@ const submissionRound: MatchStateRound = {
 };
 
 describe("SharedTable", () => {
-  it("shows submitted memes with their authors before decision", () => {
+  it("shows submitted memes without identifying authors on the shared table", () => {
     render(<SharedTable round={submissionRound} players={players} />);
 
     expect(screen.getByRole("img", { name: /мем alice/i })).toBeTruthy();
-    expect(screen.getByText("Alice")).toBeTruthy();
+    expect(screen.queryByText("Alice")).toBeNull();
+    expect(screen.getByRole("button", { name: "Мем 1" })).toBeTruthy();
     expect(screen.getByText("Мемы на столе: 1 из 1")).toBeTruthy();
   });
 
@@ -50,7 +51,7 @@ describe("SharedTable", () => {
       />,
     );
 
-    const card = screen.getByRole("button", { name: /мем alice/i });
+    const card = screen.getByRole("button", { name: "Мем 1" });
     fireEvent.click(card);
     expect(onSelectSubmission).not.toHaveBeenCalled();
     expect(card.getAttribute("aria-disabled")).toBe("true");

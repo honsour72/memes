@@ -43,6 +43,25 @@ const skippedRound: RoundHistoryItem = {
 };
 
 describe("GameResults", () => {
+  it("keeps every player visible after a three-way tie for second place", () => {
+    const matchPlayers: MatchStatePlayer[] = [
+      { id: "misha", displayName: "Misha", joinOrder: 1, score: 3, isActive: true },
+      { id: "second", displayName: "Second", joinOrder: 2, score: 3, isActive: true },
+      { id: "emir", displayName: "Emir", joinOrder: 3, score: 5, isActive: true },
+      { id: "masha", displayName: "mary_jane", joinOrder: 4, score: 1, isActive: true },
+      { id: "third", displayName: "Third", joinOrder: 5, score: 3, isActive: true },
+    ];
+    render(<MemoryRouter><GameResults players={matchPlayers} rounds={[]} historyError={null} /></MemoryRouter>);
+
+    const remaining = screen.getByRole("list", { name: "Остальные игроки" });
+    expect(within(remaining).getByText(/#5 mary_jane/)).toBeTruthy();
+    expect(within(remaining).getByText("1")).toBeTruthy();
+    const podium = screen.getByLabelText("Пьедестал победителей");
+    for (const name of ["Misha", "Second", "Emir", "Third"]) {
+      expect(within(podium).getByText(name)).toBeTruthy();
+    }
+  });
+
   it("shows tied overall winners, standings and complete round history", () => {
     render(
       <MemoryRouter>

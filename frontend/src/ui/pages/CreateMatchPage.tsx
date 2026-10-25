@@ -70,6 +70,7 @@ export const CreateMatchPage: React.FC = () => {
   const [situations, setSituations] = useState(15);
   const [playtimeMinutes, setPlaytimeMinutes] = useState(20);
   const [winnerMode, setWinnerMode] = useState<WinnerMode>("leader_only");
+  const [roundTimeLimitSeconds, setRoundTimeLimitSeconds] = useState(60);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tags, setTags] = useState<admin.Tag[]>([]);
@@ -161,6 +162,7 @@ export const CreateMatchPage: React.FC = () => {
         cardHandSize: cards,
         limitType: usePlaytime ? "playtime" : "situations",
         winnerMode,
+        roundTimeLimitSeconds,
         allowedTagIds: memeTagIds,
         memeTagIds,
         situationTagIds,
@@ -234,9 +236,10 @@ export const CreateMatchPage: React.FC = () => {
               />
             </div>
 
-            <div className="create-player-control">
-              <p className="field-label">Количество игроков</p>
-              <div className="create-primary-controls">
+            <div className="create-basic-settings">
+              <div className="create-player-control">
+                <p className="field-label">Количество игроков</p>
+                <div className="create-primary-controls">
                 <button
                   type="button"
                   className="btn-secondary counter-button"
@@ -262,53 +265,57 @@ export const CreateMatchPage: React.FC = () => {
                 >
                   +
                 </button>
+                </div>
+              </div>
+              <div className="create-player-control">
+                <p className="field-label">Мемов на руке</p>
+                <div className="counter-row">
+                  <button type="button" className="btn-secondary counter-button" aria-label="Уменьшить число карт" onClick={() => setCardsClamped(cards - 1)} disabled={cards <= 3}>−</button>
+                  <CounterInput value={cards} min={3} max={12} ariaLabel="Мемов на руке" onChange={setCardsClamped} />
+                  <button type="button" className="btn-secondary counter-button" aria-label="Увеличить число карт" onClick={() => setCardsClamped(cards + 1)} disabled={cards >= 12}>+</button>
+                </div>
+              </div>
+
+              <div className="field create-duration-control">
+                <span className="field-label">Продолжительность игры</span>
+                <div className="pill-row">
+                  <button type="button" className={`pill ${!usePlaytime ? "pill-active" : ""}`} onClick={() => setUsePlaytime(false)}>По ситуациям</button>
+                  <button type="button" className={`pill ${usePlaytime ? "pill-active" : ""}`} onClick={() => setUsePlaytime(true)}>По времени</button>
+                </div>
+                {!usePlaytime ? (
+                  <div className="field-inline">
+                    <div className="counter-row">
+                      <button type="button" className="btn-secondary counter-button" aria-label="Уменьшить число раундов" onClick={() => setSituationsClamped(situations - 1)} disabled={situations <= 5}>−</button>
+                      <CounterInput value={situations} min={5} max={100} ariaLabel="Количество ситуаций" onChange={setSituationsClamped} />
+                      <button type="button" className="btn-secondary counter-button" aria-label="Увеличить число раундов" onClick={() => setSituationsClamped(situations + 1)} disabled={situations >= 100}>+</button>
+                    </div>
+                    <span className="field-inline-suffix">раундов</span>
+                  </div>
+                ) : (
+                  <div className="field-inline">
+                    <div className="counter-row">
+                      <button type="button" className="btn-secondary counter-button" aria-label="Уменьшить длительность игры" onClick={() => setPlaytimeMinutesClamped(playtimeMinutes - 1)} disabled={playtimeMinutes <= 3}>−</button>
+                      <CounterInput value={playtimeMinutes} min={3} max={60} ariaLabel="Продолжительность в минутах" onChange={setPlaytimeMinutesClamped} />
+                      <button type="button" className="btn-secondary counter-button" aria-label="Увеличить длительность игры" onClick={() => setPlaytimeMinutesClamped(playtimeMinutes + 1)} disabled={playtimeMinutes >= 60}>+</button>
+                    </div>
+                    <span className="field-inline-suffix">минут</span>
+                  </div>
+                )}
               </div>
             </div>
 
-            <button type="submit" className="btn create-submit" disabled={creating}>
-              {creating ? "Создаём..." : "Создать игру"}
-            </button>
-
             <details className="additional-settings-panel">
-              <summary>Настройки игры</summary>
+              <summary>Дополнительные настройки</summary>
               <div className="additional-settings-grid">
                 <div className="create-settings-col">
                   <div className="field">
-                    <label className="field-label">Мемов на руке</label>
-                    <div className="counter-row">
-                      <button type="button" className="btn-secondary counter-button" onClick={() => setCardsClamped(cards - 1)} disabled={cards <= 3}>−</button>
-                      <CounterInput value={cards} min={3} max={12} ariaLabel="Мемов на руке" onChange={setCardsClamped} />
-                      <button type="button" className="btn-secondary counter-button" onClick={() => setCardsClamped(cards + 1)} disabled={cards >= 12}>+</button>
-                    </div>
+                    <label className="field-label" htmlFor="round-time-limit">Время на раунд</label>
+                    <select id="round-time-limit" className="field-select" value={roundTimeLimitSeconds} onChange={(event) => setRoundTimeLimitSeconds(Number(event.currentTarget.value))}>
+                      <option value={0}>Без таймера</option>
+                      {[30, 60, 90, 120, 180].map((seconds) => <option key={seconds} value={seconds}>{seconds} секунд</option>)}
+                    </select>
+                    <span className="field-help">После сигнала можно продолжить играть.</span>
                   </div>
-
-                  <div className="field">
-                    <label className="field-label">Тип игры</label>
-                    <div className="pill-row">
-                      <button type="button" className={`pill ${!usePlaytime ? "pill-active" : ""}`} onClick={() => setUsePlaytime(false)}>По ситуациям</button>
-                      <button type="button" className={`pill ${usePlaytime ? "pill-active" : ""}`} onClick={() => setUsePlaytime(true)}>По времени</button>
-                    </div>
-                    {!usePlaytime ? (
-                      <div className="field-inline">
-                        <div className="counter-row">
-                          <button type="button" className="btn-secondary counter-button" onClick={() => setSituationsClamped(situations - 1)} disabled={situations <= 5}>−</button>
-                          <CounterInput value={situations} min={5} max={100} ariaLabel="Количество ситуаций" onChange={setSituationsClamped} />
-                          <button type="button" className="btn-secondary counter-button" onClick={() => setSituationsClamped(situations + 1)} disabled={situations >= 100}>+</button>
-                        </div>
-                        <span className="field-inline-suffix">ситуаций</span>
-                      </div>
-                    ) : (
-                      <div className="field-inline">
-                        <div className="counter-row">
-                          <button type="button" className="btn-secondary counter-button" onClick={() => setPlaytimeMinutesClamped(playtimeMinutes - 1)} disabled={playtimeMinutes <= 3}>−</button>
-                          <CounterInput value={playtimeMinutes} min={3} max={60} ariaLabel="Продолжительность в минутах" onChange={setPlaytimeMinutesClamped} />
-                          <button type="button" className="btn-secondary counter-button" onClick={() => setPlaytimeMinutesClamped(playtimeMinutes + 1)} disabled={playtimeMinutes >= 60}>+</button>
-                        </div>
-                        <span className="field-inline-suffix">минут</span>
-                      </div>
-                    )}
-                  </div>
-
                   <div className="field">
                     <label className="field-label">Как выбирается победитель</label>
                     <div className="pill-row">
@@ -399,6 +406,10 @@ export const CreateMatchPage: React.FC = () => {
                 </div>
               </div>
             </details>
+
+            <button type="submit" className="btn create-submit" disabled={creating}>
+              {creating ? "Создаём..." : "Создать игру"}
+            </button>
 
             {error && (
               <p className="field-help form-error" role="alert">

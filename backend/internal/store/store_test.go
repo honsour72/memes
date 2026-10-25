@@ -278,7 +278,7 @@ func TestDealHandsForMatchDealsUniqueMemesAcrossActivePlayers(t *testing.T) {
 	s := New(db)
 	ctx := context.Background()
 
-	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at\s+FROM matches WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at, round_time_limit_seconds\s+FROM matches WHERE id = \$1`).
 		WithArgs("match-123").
 		WillReturnRows(storeMatchRows("match-123"))
 	mock.ExpectQuery(`SELECT id, match_id, display_name, join_order, score, is_active, COALESCE\(current_hand_meme_ids, '\{\}'\), created_at\s+FROM players WHERE match_id = \$1 ORDER BY join_order`).
@@ -321,7 +321,7 @@ func TestAddRandomMemeToActivePlayerHandsTopsUpOnlyMissingCardsAndExcludesPlayed
 	s := New(db)
 	ctx := context.Background()
 
-	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at\s+FROM matches WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at, round_time_limit_seconds\s+FROM matches WHERE id = \$1`).
 		WithArgs("match-123").
 		WillReturnRows(storeMatchRows("match-123"))
 	mock.ExpectQuery(`SELECT id, match_id, display_name, join_order, score, is_active, COALESCE\(current_hand_meme_ids, '\{\}'\), created_at\s+FROM players WHERE match_id = \$1 ORDER BY join_order`).
@@ -703,7 +703,7 @@ func TestDealHandsForMatchReturnsStoreErrorBeforeDealing(t *testing.T) {
 	s := New(db)
 	ctx := context.Background()
 
-	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at\s+FROM matches WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT id, code, status, game_started_at, host_player_id, max_players, card_hand_size, situation_limit, time_limit_seconds, winner_mode, allowed_tag_ids, meme_tag_ids, situation_tag_ids, situation_tag_mode, created_at, round_time_limit_seconds\s+FROM matches WHERE id = \$1`).
 		WithArgs("match-123").
 		WillReturnError(sql.ErrConnDone)
 
@@ -755,8 +755,8 @@ func TestCreateMatchWithHostCommitsMatchPlayerAndHostTogether(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
 			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
-			"situation_tag_ids", "situation_tag_mode", "created_at",
-		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+			"situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now, 60))
 	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
 		WithArgs("match-1", "Alice", tokenHash, 1).
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -803,8 +803,8 @@ func TestCreateMatchWithHostRollsBackWhenPlayerInsertFails(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
 			"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids",
-			"situation_tag_ids", "situation_tag_mode", "created_at",
-		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now))
+			"situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+		}).AddRow("match-1", "ABC12345", "waiting_for_players", nil, nil, 4, 6, 10, nil, "leader_only", "{}", "{}", "{}", "any", now, 60))
 	mock.ExpectQuery(`INSERT INTO players \(match_id, display_name, session_token_hash, join_order\)`).
 		WillReturnError(errors.New("player insert failed"))
 	mock.ExpectRollback()
@@ -890,6 +890,6 @@ func TestDeactivatePlayerAndTransferHostSelectsEarliestActivePlayer(t *testing.T
 func storeMatchRows(matchID string) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "code", "status", "game_started_at", "host_player_id", "max_players", "card_hand_size",
-		"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids", "situation_tag_ids", "situation_tag_mode", "created_at",
-	}).AddRow(matchID, "ABC12345", "waiting_for_players", nil, nil, 3, 6, 15, nil, "leader_only", "{}", "{}", "{}", "only_selected", time.Now())
+		"situation_limit", "time_limit_seconds", "winner_mode", "allowed_tag_ids", "meme_tag_ids", "situation_tag_ids", "situation_tag_mode", "created_at", "round_time_limit_seconds",
+	}).AddRow(matchID, "ABC12345", "waiting_for_players", nil, nil, 3, 6, 15, nil, "leader_only", "{}", "{}", "{}", "only_selected", time.Now(), 60)
 }

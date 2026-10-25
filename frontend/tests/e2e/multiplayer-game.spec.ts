@@ -6,6 +6,7 @@ import {
   joinRoom,
   openPublicTable,
   submitForNonLeaders,
+  submissionCard,
   waitForRound,
   type PlayerHandle,
 } from "./helpers";
@@ -50,10 +51,9 @@ test.describe("multiplayer game", () => {
         await waitForRound(game.players, roundIndex);
         const leader = await currentLeader(game.players);
         const eligible = await submitForNonLeaders(game.players, leader, game.table.page);
-        const winner = eligible[0];
 
         await expect(leader.page.getByRole("button", { name: "Выбрать победителя" })).toHaveCount(0);
-        await leader.page.getByRole("button", { name: `Мем ${winner.name}` }).click();
+        await submissionCard(leader.page, eligible[0]).click();
         await expect(leader.page.getByRole("button", { name: "Выбрать победителя" })).toBeVisible();
         await leader.page.getByRole("button", { name: "Выбрать победителя" }).click();
 
@@ -86,8 +86,8 @@ test.describe("multiplayer game", () => {
         await expect(leader.page.getByRole("button", { name: /^Мем / }).first()).toHaveAttribute("aria-disabled", "true");
         const voteTargets = [eligible[1], eligible[0], eligible[0]];
         for (const [index, voter] of eligible.entries()) {
-          await expect(voter.page.getByRole("button", { name: `Мем ${voter.name}` })).toHaveAttribute("aria-disabled", "true");
-          await voter.page.getByRole("button", { name: `Мем ${voteTargets[index].name}` }).click();
+          await expect(submissionCard(voter.page, voter)).toHaveAttribute("aria-disabled", "true");
+          await submissionCard(voter.page, voteTargets[index]).click();
           await voter.page.getByRole("button", { name: "Проголосовать" }).click();
           if (index < eligible.length - 1) {
             await expect(voter.page.getByText("Голос учтён. Ждём остальных.")).toBeVisible();

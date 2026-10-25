@@ -64,46 +64,49 @@ func (a *App) handleMatches(w http.ResponseWriter, r *http.Request) {
 }
 
 type createMatchRequest struct {
-	DisplayName      string   `json:"displayName"`
-	MaxPlayers       int      `json:"maxPlayers"`
-	CardHandSize     int      `json:"cardHandSize"`
-	LimitType        string   `json:"limitType"` // "situations" or "playtime"
-	SituationLimit   *int     `json:"situationLimit,omitempty"`
-	TimeLimitMinutes *int     `json:"timeLimitMinutes,omitempty"`
-	WinnerMode       string   `json:"winnerMode"`
-	AllowedTagIDs    []string `json:"allowedTagIds"`
-	MemeTagIDs       []string `json:"memeTagIds"`
-	SituationTagIDs  []string `json:"situationTagIds"`
-	SituationTagMode string   `json:"situationTagMode"`
+	DisplayName           string   `json:"displayName"`
+	MaxPlayers            int      `json:"maxPlayers"`
+	CardHandSize          int      `json:"cardHandSize"`
+	LimitType             string   `json:"limitType"` // "situations" or "playtime"
+	SituationLimit        *int     `json:"situationLimit,omitempty"`
+	TimeLimitMinutes      *int     `json:"timeLimitMinutes,omitempty"`
+	RoundTimeLimitSeconds *int     `json:"roundTimeLimitSeconds,omitempty"`
+	WinnerMode            string   `json:"winnerMode"`
+	AllowedTagIDs         []string `json:"allowedTagIds"`
+	MemeTagIDs            []string `json:"memeTagIds"`
+	SituationTagIDs       []string `json:"situationTagIds"`
+	SituationTagMode      string   `json:"situationTagMode"`
 }
 
 type matchResponse struct {
-	ID               string    `json:"id"`
-	Code             string    `json:"code"`
-	MaxPlayers       int       `json:"maxPlayers"`
-	CardHandSize     int       `json:"cardHandSize"`
-	SituationLimit   *int      `json:"situationLimit,omitempty"`
-	TimeLimitSeconds *int      `json:"timeLimitSeconds,omitempty"`
-	WinnerMode       string    `json:"winnerMode"`
-	AllowedTagIDs    []string  `json:"allowedTagIds"`
-	MemeTagIDs       []string  `json:"memeTagIds"`
-	SituationTagIDs  []string  `json:"situationTagIds"`
-	SituationTagMode string    `json:"situationTagMode"`
-	CreatedAt        time.Time `json:"createdAt"`
+	ID                    string    `json:"id"`
+	Code                  string    `json:"code"`
+	MaxPlayers            int       `json:"maxPlayers"`
+	CardHandSize          int       `json:"cardHandSize"`
+	SituationLimit        *int      `json:"situationLimit,omitempty"`
+	TimeLimitSeconds      *int      `json:"timeLimitSeconds,omitempty"`
+	RoundTimeLimitSeconds int       `json:"roundTimeLimitSeconds"`
+	WinnerMode            string    `json:"winnerMode"`
+	AllowedTagIDs         []string  `json:"allowedTagIds"`
+	MemeTagIDs            []string  `json:"memeTagIds"`
+	SituationTagIDs       []string  `json:"situationTagIds"`
+	SituationTagMode      string    `json:"situationTagMode"`
+	CreatedAt             time.Time `json:"createdAt"`
 }
 
 func matchToResponse(m *store.Match) matchResponse {
 	resp := matchResponse{
-		ID:               m.ID,
-		Code:             m.Code,
-		MaxPlayers:       m.MaxPlayers,
-		CardHandSize:     m.CardHandSize,
-		WinnerMode:       m.WinnerMode,
-		CreatedAt:        m.CreatedAt,
-		AllowedTagIDs:    m.AllowedTagIDs,
-		MemeTagIDs:       m.MemeTagIDs,
-		SituationTagIDs:  m.SituationTagIDs,
-		SituationTagMode: m.SituationTagMode,
+		ID:                    m.ID,
+		Code:                  m.Code,
+		MaxPlayers:            m.MaxPlayers,
+		CardHandSize:          m.CardHandSize,
+		RoundTimeLimitSeconds: m.RoundTimeLimitSeconds,
+		WinnerMode:            m.WinnerMode,
+		CreatedAt:             m.CreatedAt,
+		AllowedTagIDs:         m.AllowedTagIDs,
+		MemeTagIDs:            m.MemeTagIDs,
+		SituationTagIDs:       m.SituationTagIDs,
+		SituationTagMode:      m.SituationTagMode,
 	}
 	if resp.MemeTagIDs == nil {
 		resp.MemeTagIDs = resp.AllowedTagIDs
@@ -143,6 +146,14 @@ func (a *App) handleCreateMatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.CardHandSize < 3 || req.CardHandSize > 12 {
 		writeError(w, http.StatusBadRequest, "cardHandSize must be between 3 and 12")
+		return
+	}
+	roundTimeLimitSeconds := 60
+	if req.RoundTimeLimitSeconds != nil {
+		roundTimeLimitSeconds = *req.RoundTimeLimitSeconds
+	}
+	if roundTimeLimitSeconds != 0 && (roundTimeLimitSeconds < 15 || roundTimeLimitSeconds > 600) {
+		writeError(w, http.StatusBadRequest, "roundTimeLimitSeconds must be 0 or between 15 and 600")
 		return
 	}
 
@@ -221,15 +232,16 @@ func (a *App) handleCreateMatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	m, host, err := a.Store.CreateMatchWithHost(ctx, store.CreateMatchParams{
-		MaxPlayers:       req.MaxPlayers,
-		CardHandSize:     req.CardHandSize,
-		SituationLimit:   situationLimit,
-		TimeLimitSeconds: timeLimitSeconds,
-		WinnerMode:       req.WinnerMode,
-		AllowedTagIDs:    req.AllowedTagIDs,
-		MemeTagIDs:       req.MemeTagIDs,
-		SituationTagIDs:  req.SituationTagIDs,
-		SituationTagMode: req.SituationTagMode,
+		MaxPlayers:            req.MaxPlayers,
+		CardHandSize:          req.CardHandSize,
+		SituationLimit:        situationLimit,
+		TimeLimitSeconds:      timeLimitSeconds,
+		RoundTimeLimitSeconds: roundTimeLimitSeconds,
+		WinnerMode:            req.WinnerMode,
+		AllowedTagIDs:         req.AllowedTagIDs,
+		MemeTagIDs:            req.MemeTagIDs,
+		SituationTagIDs:       req.SituationTagIDs,
+		SituationTagMode:      req.SituationTagMode,
 	}, displayName, tokenHash)
 	if err != nil {
 		slog.ErrorContext(ctx, "create match", "err", err)

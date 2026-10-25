@@ -24,7 +24,7 @@ test("responsive public pages do not overflow the document", async ({ browser, p
   const room = await createRoom(page, "leader_only");
   const table = await openPublicTable(browser, baseURL!, room.code, devices["Desktop Chrome"]);
   try {
-    for (const width of [360, 768, 1440]) {
+    for (const width of [320, 390, 768, 1440]) {
       const height = width === 360 ? 800 : 900;
       await page.setViewportSize({ width, height });
       await table.page.setViewportSize({ width, height });
@@ -32,6 +32,23 @@ test("responsive public pages do not overflow the document", async ({ browser, p
       for (const path of ["/", "/create", `/match/${room.code}/lobby`]) {
         await page.goto(path);
         await expectNoDocumentOverflow(page);
+        if (path === "/create") {
+          await expect(page.getByRole("spinbutton", { name: "Мемов на руке", exact: true })).toBeVisible();
+          await expect(page.getByRole("spinbutton", { name: "Количество ситуаций", exact: true })).toBeVisible();
+          await page.getByText("Дополнительные настройки", { exact: true }).click();
+          await expect(page.getByLabel("Время на раунд")).toHaveValue("60");
+          await expectNoDocumentOverflow(page);
+        }
+        if (path.endsWith("/lobby")) {
+          await page.getByRole("button", { name: "Показать QR", exact: true }).click();
+          await expectNoDocumentOverflow(page);
+          const collision = await page.locator(".invite-block").evaluate((block) => {
+            const code = block.querySelector(".invite-code")!.getBoundingClientRect();
+            const controls = block.querySelector(".invite-share-controls")!.getBoundingClientRect();
+            return code.left < controls.right && code.right > controls.left && code.top < controls.bottom && code.bottom > controls.top;
+          });
+          expect(collision).toBe(false);
+        }
       }
 
       await table.page.goto(`/match/${room.code}/table`);
