@@ -1542,6 +1542,13 @@ func setEntityTags(ctx context.Context, s *Store, table, fkCol, appliesTo, entit
 		return err
 	}
 	defer tx.Rollback()
+	if err := replaceTags(ctx, tx, table, fkCol, entityID, tagIDs); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func replaceTags(ctx context.Context, tx *sql.Tx, table, fkCol, entityID string, tagIDs []string) error {
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s = $1`, table, fkCol), entityID); err != nil {
 		return err
 	}
@@ -1556,7 +1563,7 @@ func setEntityTags(ctx context.Context, s *Store, table, fkCol, appliesTo, entit
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // ValidateSelectableTagIDs verifies tag IDs received from the public match
@@ -1711,7 +1718,13 @@ func (s *Store) CreateMeme(ctx context.Context, p CreateMemeParams) (*MemeListIt
 	if p.ImageSHA256 != "" {
 		imageSHA256 = p.ImageSHA256
 	}
-	row := s.DB.QueryRowContext(ctx, `
+	// Publish the meme and its explicit-only tags in one transaction.
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	row := tx.QueryRowContext(ctx, `
 		INSERT INTO memes (title, image_url, image_sha256, language, is_active)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, title, image_url, language, is_active
@@ -1721,14 +1734,14 @@ func (s *Store) CreateMeme(ctx context.Context, p CreateMemeParams) (*MemeListIt
 		return nil, err
 	}
 	if len(p.TagIDs) > 0 {
-		if err := s.SetMemeTags(ctx, m.ID, p.TagIDs); err != nil {
+		if err := replaceTags(ctx, tx, "meme_tags", "meme_id", m.ID, p.TagIDs); err != nil {
 			return nil, err
 		}
 	}
-	if err := s.populateMemeTags(ctx, &m); err != nil {
+	if err := populateMemeTags(ctx, tx, &m); err != nil {
 		return nil, err
 	}
-	return &m, nil
+	return &m, tx.Commit()
 }
 
 func (s *Store) UpdateMeme(ctx context.Context, id string, p UpdateMemeParams) (*MemeListItem, error) {
@@ -1737,40 +1750,33 @@ func (s *Store) UpdateMeme(ctx context.Context, id string, p UpdateMemeParams) (
 			return nil, err
 		}
 	}
-	current, err := s.GetMemeRaw(ctx, id)
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	if current == nil {
-		return nil, sql.ErrNoRows
-	}
-	title := current.Title
-	if p.Title != nil {
-		v := strings.TrimSpace(*p.Title)
-		title = sql.NullString{String: v, Valid: v != ""}
-	}
-	language := current.Language
-	if p.Language != nil {
-		v := strings.TrimSpace(*p.Language)
-		language = sql.NullString{String: v, Valid: v != ""}
-	}
-	isActive := current.IsActive
-	if p.IsActive != nil {
-		isActive = *p.IsActive
-	}
-	if _, err := s.DB.ExecContext(ctx, `
+	defer tx.Rollback()
+	// Do not publish a previously hidden meme until its final tags are in place.
+	var m MemeListItem
+	err = tx.QueryRowContext(ctx, `
 		UPDATE memes
-		SET title = $1, language = $2, is_active = $3
+		SET title = CASE WHEN $1::text IS NULL THEN title ELSE NULLIF(trim($1), '') END,
+		    language = CASE WHEN $2::text IS NULL THEN language ELSE NULLIF(trim($2), '') END,
+		    is_active = COALESCE($3, is_active)
 		WHERE id = $4
-	`, title, language, isActive, id); err != nil {
+		RETURNING id, title, image_url, language, is_active
+	`, p.Title, p.Language, p.IsActive, id).Scan(&m.ID, &m.Title, &m.ImageURL, &m.Language, &m.IsActive)
+	if err != nil {
 		return nil, err
 	}
 	if p.TagIDs != nil {
-		if err := s.SetMemeTags(ctx, id, p.TagIDs); err != nil {
+		if err := replaceTags(ctx, tx, "meme_tags", "meme_id", id, p.TagIDs); err != nil {
 			return nil, err
 		}
 	}
-	return s.GetMemeRaw(ctx, id)
+	if err := populateMemeTags(ctx, tx, &m); err != nil {
+		return nil, err
+	}
+	return &m, tx.Commit()
 }
 
 func (s *Store) UpdateMemeImage(ctx context.Context, id, imageURL string) (*MemeListItem, error) {
@@ -1844,13 +1850,14 @@ func (s *Store) BulkUpdateMemeTags(ctx context.Context, ids, addTagIDs, removeTa
 }
 
 type ListMemesOpts struct {
+	Active *bool
 	TagID  string // exact tag ID filter; empty = no tag filter
-	Query  string // ILIKE on title
+	Query  string // ILIKE on title, language or a linked tag
 	Limit  int
 	Offset int
 }
 
-func (s *Store) ListMemes(ctx context.Context, opts ListMemesOpts) ([]MemeListItem, error) {
+func (s *Store) ListMemes(ctx context.Context, opts ListMemesOpts) ([]MemeListItem, int, error) {
 	if opts.Limit <= 0 || opts.Limit > 500 {
 		opts.Limit = 100
 	}
@@ -1860,42 +1867,55 @@ func (s *Store) ListMemes(ctx context.Context, opts ListMemesOpts) ([]MemeListIt
 		WHERE 1=1
 	`
 	args := []interface{}{}
+	if opts.Active != nil {
+		args = append(args, *opts.Active)
+		q += fmt.Sprintf(" AND m.is_active=$%d", len(args))
+	}
 	if opts.TagID != "" {
 		args = append(args, opts.TagID)
 		q += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM meme_tags mt WHERE mt.meme_id = m.id AND mt.tag_id = $%d)", len(args))
 	}
 	if opts.Query != "" {
 		args = append(args, "%"+opts.Query+"%")
-		q += fmt.Sprintf(" AND m.title ILIKE $%d", len(args))
+		q += fmt.Sprintf(` AND (m.title ILIKE $%[1]d OR m.language ILIKE $%[1]d OR EXISTS (
+			SELECT 1 FROM meme_tags mt JOIN tags t ON mt.tag_id = t.id
+			WHERE mt.meme_id = m.id AND (t.slug ILIKE $%[1]d OR t.label ILIKE $%[1]d)
+		))`, len(args))
+	}
+	var total int
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM ("+q+") filtered", args...).Scan(&total); err != nil {
+		return nil, 0, err
 	}
 	args = append(args, opts.Limit, opts.Offset)
-	q += fmt.Sprintf(" ORDER BY m.created_at DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
+	q += fmt.Sprintf(" ORDER BY m.created_at DESC, m.id DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
 
 	rows, err := s.DB.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []MemeListItem
 	for rows.Next() {
 		var m MemeListItem
 		if err := rows.Scan(&m.ID, &m.Title, &m.ImageURL, &m.Language, &m.IsActive); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	// One round-trip per page to backfill tags rather than N+1.
 	if err := s.attachMemeTags(ctx, out); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return out, nil
+	return out, total, nil
 }
 
-func (s *Store) populateMemeTags(ctx context.Context, m *MemeListItem) error {
-	rows, err := s.DB.QueryContext(ctx, `
+func populateMemeTags(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, m *MemeListItem) error {
+	rows, err := db.QueryContext(ctx, `
 		SELECT t.id, t.slug FROM meme_tags mt
 		JOIN tags t ON t.id = mt.tag_id
 		WHERE mt.meme_id = $1
@@ -1961,7 +1981,7 @@ func (s *Store) GetMemeRaw(ctx context.Context, id string) (*MemeListItem, error
 		}
 		return nil, err
 	}
-	if err := s.populateMemeTags(ctx, &m); err != nil {
+	if err := populateMemeTags(ctx, s.DB, &m); err != nil {
 		return nil, err
 	}
 	return &m, nil
@@ -2068,13 +2088,14 @@ func (s *Store) UpdateSituation(ctx context.Context, id string, p UpdateSituatio
 }
 
 type ListSituationsOpts struct {
+	Active *bool
 	TagID  string
 	Query  string
 	Limit  int
 	Offset int
 }
 
-func (s *Store) ListSituations(ctx context.Context, opts ListSituationsOpts) ([]SituationListItem, error) {
+func (s *Store) ListSituations(ctx context.Context, opts ListSituationsOpts) ([]SituationListItem, int, error) {
 	if opts.Limit <= 0 || opts.Limit > 500 {
 		opts.Limit = 100
 	}
@@ -2084,6 +2105,10 @@ func (s *Store) ListSituations(ctx context.Context, opts ListSituationsOpts) ([]
 		WHERE 1=1
 	`
 	args := []interface{}{}
+	if opts.Active != nil {
+		args = append(args, *opts.Active)
+		q += fmt.Sprintf(" AND s.is_active=$%d", len(args))
+	}
 	if opts.TagID != "" {
 		args = append(args, opts.TagID)
 		q += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM situation_tags st WHERE st.situation_id = s.id AND st.tag_id = $%d)", len(args))
@@ -2092,29 +2117,33 @@ func (s *Store) ListSituations(ctx context.Context, opts ListSituationsOpts) ([]
 		args = append(args, "%"+opts.Query+"%")
 		q += fmt.Sprintf(" AND s.text ILIKE $%d", len(args))
 	}
+	var total int
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM ("+q+") filtered", args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	args = append(args, opts.Limit, opts.Offset)
-	q += fmt.Sprintf(" ORDER BY s.created_at DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
+	q += fmt.Sprintf(" ORDER BY s.created_at DESC, s.id DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
 
 	rows, err := s.DB.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []SituationListItem
 	for rows.Next() {
 		var si SituationListItem
 		if err := rows.Scan(&si.ID, &si.Text, &si.Language, &si.IsActive); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, si)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := s.attachSituationTags(ctx, out); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return out, nil
+	return out, total, nil
 }
 
 func (s *Store) populateSituationTags(ctx context.Context, si *SituationListItem) error {
@@ -2251,7 +2280,7 @@ type ListSuggestionsOpts struct {
 	Offset int
 }
 
-func (s *Store) ListSuggestions(ctx context.Context, opts ListSuggestionsOpts) ([]Suggestion, error) {
+func (s *Store) ListSuggestions(ctx context.Context, opts ListSuggestionsOpts) ([]Suggestion, int, error) {
 	if opts.Limit <= 0 || opts.Limit > 200 {
 		opts.Limit = 50
 	}
@@ -2265,22 +2294,26 @@ func (s *Store) ListSuggestions(ctx context.Context, opts ListSuggestionsOpts) (
 		args = append(args, opts.Status)
 		q += fmt.Sprintf(" AND status = $%d", len(args))
 	}
+	var total int
+	if err := s.DB.QueryRowContext(ctx, "SELECT count(*) FROM ("+q+") filtered", args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	args = append(args, opts.Limit, opts.Offset)
-	q += fmt.Sprintf(" ORDER BY created_at DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
+	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
 	rows, err := s.DB.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []Suggestion
 	for rows.Next() {
 		var sug Suggestion
 		if err := rows.Scan(&sug.ID, &sug.Kind, &sug.Title, &sug.ImageURL, &sug.Text, &sug.Language, &sug.Notes, pq.Array(&sug.TagIDs), &sug.SubmitterIPHash, &sug.Status, &sug.MemeID, &sug.SituationID, &sug.ModerationNote, &sug.CreatedAt, &sug.UpdatedAt, &sug.ReviewedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, sug)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 func (s *Store) GetSuggestionByID(ctx context.Context, id string) (*Suggestion, error) {

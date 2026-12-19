@@ -114,6 +114,12 @@ func (a *Admin) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		a.handleLogout(w, r)
 	case "session":
 		a.requireAdmin(a.handleSession)(w, r)
+	case "games":
+		if len(parts) != 1 {
+			http.NotFound(w, r)
+			return
+		}
+		a.requireAdmin(a.handleGames)(w, r)
 	case "summary":
 		a.requireAdmin(a.handleSummary)(w, r)
 	case "memes":
@@ -412,10 +418,17 @@ func (a *Admin) listMemes(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	memes, err := a.Store.ListMemes(ctx, store.ListMemesOpts{
-		TagID: q.Get("tagId"), Query: q.Get("q"), Limit: limit, Offset: offset,
+	limit, offset, ok := adminPage(w, r, 100, 500)
+	if !ok {
+		return
+	}
+	active, ok := catalogStatus(w, r)
+	if !ok {
+		return
+	}
+	memes, total, err := a.Store.ListMemes(ctx, store.ListMemesOpts{
+		Active: active,
+		TagID:  q.Get("tagId"), Query: q.Get("q"), Limit: limit, Offset: offset,
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "admin list memes", "err", err)
@@ -426,10 +439,11 @@ func (a *Admin) listMemes(w http.ResponseWriter, r *http.Request) {
 	for i := range memes {
 		out[i] = memeToDTO(&memes[i])
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"memes": out})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"memes": out, "total": total})
 }
 
 type createMemeJSON struct {
+	IsActive bool     `json:"isActive"`
 	Title    string   `json:"title"`
 	ImageURL string   `json:"imageUrl"`
 	Language string   `json:"language"`
@@ -475,6 +489,7 @@ func (a *Admin) createMeme(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		params = store.CreateMemeParams{
+			IsActive:    r.FormValue("isActive") == "true",
 			Title:       r.FormValue("title"),
 			ImageURL:    img.URL,
 			ImageSHA256: img.SHA256,
@@ -494,6 +509,7 @@ func (a *Admin) createMeme(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		params = store.CreateMemeParams{
+			IsActive:    body.IsActive,
 			Title:       body.Title,
 			ImageURL:    img.URL,
 			ImageSHA256: img.SHA256,
@@ -779,10 +795,17 @@ func (a *Admin) listSituations(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	items, err := a.Store.ListSituations(ctx, store.ListSituationsOpts{
-		TagID: q.Get("tagId"), Query: q.Get("q"), Limit: limit, Offset: offset,
+	limit, offset, ok := adminPage(w, r, 100, 500)
+	if !ok {
+		return
+	}
+	active, ok := catalogStatus(w, r)
+	if !ok {
+		return
+	}
+	items, total, err := a.Store.ListSituations(ctx, store.ListSituationsOpts{
+		Active: active,
+		TagID:  q.Get("tagId"), Query: q.Get("q"), Limit: limit, Offset: offset,
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "admin list situations", "err", err)
@@ -793,7 +816,7 @@ func (a *Admin) listSituations(w http.ResponseWriter, r *http.Request) {
 	for i := range items {
 		out[i] = situationToDTO(&items[i])
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"situations": out})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"situations": out, "total": total})
 }
 
 func (a *Admin) createSituation(w http.ResponseWriter, r *http.Request) {

@@ -157,7 +157,7 @@ the real game under more pressure.
 ### B. Upload memes (via /admin)
 - [ ] Open `https://memes.example.com/admin`, sign in with admin login/password.
 - [ ] In the **Tags** tab, create the tags you want (e.g. `ru`, `dark`, `office`). Mark a couple as `safe-default` so casual matches still get content.
-- [ ] Upload memes and situations as drafts, assign their tags, then activate
+- [ ] For drafts choose hidden when uploading memes. Tag the content and activate
       only the reviewed rows.
 - [ ] **Spot check 3 random memes** by clicking them in the admin grid —
       the image should load in < 1 second.
@@ -280,15 +280,22 @@ Navigate to `/admin` in your browser and sign in with `ADMIN_USERNAME` /
 `ADMIN_PASSWORD`. The browser receives an HttpOnly session cookie. `ADMIN_TOKEN`
 is still accepted as a bearer token for trusted scripts and future bot callbacks.
 
-Three tabs:
+[Admin specification](docs/admin-2026-12-20.md) (Russian). Filters and pagination
+use the query string so links work after sign-in and on reload.
 
-- **Memes** — gallery grid, upload from file/URL, archive/restore, edit one
-  meme's tags, or add/remove tags for several selected memes at once.
-- **Situations** — row editor for text, language, active state and tags, plus
-  adding new situations.
-- **Tags** — create, archive/restore, and hide tags from the public game setup picker.
+- **Overview** (`/admin`) — game totals, active content and moderation queue.
+- **Games** (`/admin/games`) — completed games over 7 days, 30 days or all
+  time (default), live lobbies and ongoing matches, results by code, top memes
+  by wins and situations by frequency or average rating (at least 3 ratings).
+- **Memes** (`/admin/memes`) — opens active memes. Hide and reactivate
+  without losing history. File, batch and HTTPS uploads default to active
+  in this UI. Choose hidden when uploading drafts. Scripts omitting
+  `isActive` still create hidden entries.
+- **Situations** (`/admin/situations`) — edit text and tags, bulk import TXT,
+  activate or hide.
+- **Tags** (`/admin/tags`) — create, archive/restore, and hide tags from the public game setup picker.
   The tag namespace is shared between memes and situations.
-  Two flags drive behaviour beyond admin browsing:
+  Three flags drive behaviour beyond admin browsing:
   - `is_filterable` — tag appears in the public CreateMatch picker. Internal
     grouping tags (`doge`, `spongebob`, `ru`/`en`) should keep this off.
   - `is_safe_default` — tag is pre-selected when a player creates a match
@@ -299,7 +306,7 @@ Three tabs:
     Explicit-only and safe-default tags must remain visible in the public picker.
   The `appliesTo` field (`meme`/`situation`/`both`) just hides irrelevant
   chips in the per-entity admin views.
-- **Suggestions** — public meme suggestions queued from `/suggest`, with
+- **Suggestions** (`/admin/suggestions`) — public meme and situation suggestions queued from `/suggest`, with
   approve/reject actions. If `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`
   are set, new suggestions are also forwarded to Telegram.
 
@@ -364,9 +371,10 @@ Trusted scripts and bot callbacks may also use `Authorization: Bearer <ADMIN_TOK
 
 | Method | Path | Purpose |
 |--------|------|---------|
+| `GET` | `/api/v1/admin/games` | Admin statistics and paged games. Filters `period=7/30/all`, `q`, `status`, `limit`, `offset` |
 | `POST` | `/api/v1/admin/login` | Browser login |
 | `POST` | `/api/v1/admin/logout` | Clear browser session |
-| `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/admin/memes[/:id]` | List / create / edit tags+active / soft-delete |
+| `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/admin/memes[/:id]` | List, create, edit tags and visibility. Legacy DELETE only hides |
 | `PATCH` | `/api/v1/admin/memes/bulk-tags` | Add/remove tags for multiple memes |
 | `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/admin/situations[/:id]` | List / create / edit text+tags+active / soft-delete |
 | `GET`/`POST`/`PATCH`/`DELETE` | `/api/v1/admin/tags[/:id]` | List / create / edit flags+active / soft-delete |

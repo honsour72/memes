@@ -8,10 +8,11 @@ import { LobbyPage } from "./pages/LobbyPage";
 import { PlayPage } from "./pages/PlayPage";
 import { TableViewPage } from "./pages/TableViewPage";
 import { ResultsPage } from "./pages/ResultsPage";
-import { AdminPage } from "./pages/AdminPage";
 import { RulesPage } from "./pages/RulesPage";
 import { SuggestMemePage } from "./pages/SuggestMemePage";
 import { ThemeProvider } from "./theme/ThemeProvider";
+
+const AdminPage = React.lazy(() => import("./pages/AdminPage"));
 
 export const App: React.FC = () => {
   return (
@@ -27,7 +28,14 @@ export const App: React.FC = () => {
         <Route path="/match/:code/results" element={<ResultsPage />} />
         <Route path="/rules" element={<RulesPage />} />
         <Route path="/suggest" element={<SuggestMemePage />} />
-        <Route path="/admin" element={<AdminPage />} />
+        <Route
+          path="/admin/*"
+          element={
+            <React.Suspense fallback={<p role="status">Загрузка…</p>}>
+              <AdminPage />
+            </React.Suspense>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </ThemeProvider>

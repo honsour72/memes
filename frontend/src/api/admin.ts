@@ -73,7 +73,10 @@ export interface AdminSummary {
 }
 
 export async function getAdminSummary(): Promise<AdminSummary> {
-  const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/summary`, { ...adminFetchOptions, headers: authHeaders() });
+  const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/summary`, {
+    ...adminFetchOptions,
+    headers: authHeaders(),
+  });
   const body = await handle<{ summary: AdminSummary }>(res);
   return body.summary;
 }
@@ -90,18 +93,34 @@ export interface AdminMeme {
   isActive: boolean;
 }
 
-export async function listMemes(opts: { tagId?: string; q?: string; limit?: number; offset?: number } = {}): Promise<AdminMeme[]> {
+export interface PageQuery {
+  status?: string;
+  q?: string;
+  tagId?: string;
+  period?: string;
+  limit?: number;
+  offset?: number;
+}
+
+async function getPage<T>(path: string, opts: PageQuery): Promise<T> {
   const params = new URLSearchParams();
-  if (opts.tagId) params.set("tagId", opts.tagId);
-  if (opts.q) params.set("q", opts.q);
-  if (opts.limit) params.set("limit", String(opts.limit));
-  if (opts.offset) params.set("offset", String(opts.offset));
-  const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/memes?${params}`, { ...adminFetchOptions, headers: authHeaders() });
-  const body = await handle<{ memes: AdminMeme[] | null }>(res);
-  return body.memes ?? [];
+  for (const [key, value] of Object.entries(opts)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return handle<T>(
+    await fetch(`${getApiBaseUrl()}/api/v1/admin/${path}?${params}`, {
+      ...adminFetchOptions,
+      headers: authHeaders(),
+    }),
+  );
+}
+
+export function listMemes(opts: PageQuery) {
+  return getPage<{ memes: AdminMeme[]; total: number }>("memes", opts);
 }
 
 export async function createMemeFromFile(input: {
+  isActive: boolean;
   file: File;
   title?: string;
   language?: string;
@@ -109,6 +128,7 @@ export async function createMemeFromFile(input: {
 }): Promise<AdminMeme> {
   const form = new FormData();
   form.append("file", input.file);
+  form.append("isActive", String(input.isActive));
   if (input.title) form.append("title", input.title);
   if (input.language) form.append("language", input.language);
   if (input.tagIds && input.tagIds.length > 0) form.append("tagIds", input.tagIds.join(","));
@@ -123,6 +143,7 @@ export async function createMemeFromFile(input: {
 }
 
 export async function createMemeFromURL(input: {
+  isActive: boolean;
   imageUrl: string;
   title?: string;
   language?: string;
@@ -162,7 +183,10 @@ export async function replaceMemeImageFromURL(id: string, input: { imageUrl: str
   return body.meme;
 }
 
-export async function updateMeme(id: string, patch: Partial<Pick<AdminMeme, "title" | "language" | "tagIds" | "isActive">>): Promise<AdminMeme> {
+export async function updateMeme(
+  id: string,
+  patch: Partial<Pick<AdminMeme, "title" | "language" | "tagIds" | "isActive">>,
+): Promise<AdminMeme> {
   const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/memes/${id}`, {
     ...adminFetchOptions,
     method: "PATCH",
@@ -173,21 +197,16 @@ export async function updateMeme(id: string, patch: Partial<Pick<AdminMeme, "tit
   return body.meme;
 }
 
-export async function bulkUpdateMemeTags(input: { ids: string[]; addTagIds?: string[]; removeTagIds?: string[] }): Promise<void> {
+export async function bulkUpdateMemeTags(input: {
+  ids: string[];
+  addTagIds?: string[];
+  removeTagIds?: string[];
+}): Promise<void> {
   const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/memes/bulk-tags`, {
     ...adminFetchOptions,
     method: "PATCH",
     headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(input),
-  });
-  await handle<unknown>(res);
-}
-
-export async function deleteMeme(id: string): Promise<void> {
-  const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/memes/${id}`, {
-    ...adminFetchOptions,
-    method: "DELETE",
-    headers: authHeaders(),
   });
   await handle<unknown>(res);
 }
@@ -203,18 +222,15 @@ export interface AdminSituation {
   isActive: boolean;
 }
 
-export async function listSituations(opts: { tagId?: string; q?: string; limit?: number; offset?: number } = {}): Promise<AdminSituation[]> {
-  const params = new URLSearchParams();
-  if (opts.tagId) params.set("tagId", opts.tagId);
-  if (opts.q) params.set("q", opts.q);
-  if (opts.limit) params.set("limit", String(opts.limit));
-  if (opts.offset) params.set("offset", String(opts.offset));
-  const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/situations?${params}`, { ...adminFetchOptions, headers: authHeaders() });
-  const body = await handle<{ situations: AdminSituation[] | null }>(res);
-  return body.situations ?? [];
+export function listSituations(opts: PageQuery) {
+  return getPage<{ situations: AdminSituation[]; total: number }>("situations", opts);
 }
 
-export async function createSituation(input: { text: string; language?: string; tagIds?: string[] }): Promise<AdminSituation> {
+export async function createSituation(input: {
+  text: string;
+  language?: string;
+  tagIds?: string[];
+}): Promise<AdminSituation> {
   const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/situations`, {
     ...adminFetchOptions,
     method: "POST",
@@ -225,7 +241,10 @@ export async function createSituation(input: { text: string; language?: string; 
   return body.situation;
 }
 
-export async function updateSituation(id: string, patch: Partial<Pick<AdminSituation, "text" | "language" | "tagIds" | "isActive">>): Promise<AdminSituation> {
+export async function updateSituation(
+  id: string,
+  patch: Partial<Pick<AdminSituation, "text" | "language" | "tagIds" | "isActive">>,
+): Promise<AdminSituation> {
   const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/situations/${id}`, {
     ...adminFetchOptions,
     method: "PATCH",
@@ -282,7 +301,10 @@ export async function listAdminTags(opts: ListTagsOpts = {}): Promise<Tag[]> {
   if (opts.appliesTo) params.set("appliesTo", opts.appliesTo);
   // Admin endpoint defaults to "all" — explicit filter only if caller asks.
   if (opts.filterable === true) params.set("filterable", "true");
-  const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/tags?${params}`, { ...adminFetchOptions, headers: authHeaders() });
+  const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/tags?${params}`, {
+    ...adminFetchOptions,
+    headers: authHeaders(),
+  });
   const body = await handle<{ tags: Tag[] | null }>(res);
   return body.tags ?? [];
 }
@@ -312,7 +334,15 @@ export async function createTag(input: {
   return body.tag;
 }
 
-export async function updateTag(id: string, patch: Partial<Pick<Tag, "label" | "appliesTo" | "isFilterable" | "isSafeDefault" | "requiresExplicitSelection" | "isActive">>): Promise<Tag> {
+export async function updateTag(
+  id: string,
+  patch: Partial<
+    Pick<
+      Tag,
+      "label" | "appliesTo" | "isFilterable" | "isSafeDefault" | "requiresExplicitSelection" | "isActive"
+    >
+  >,
+): Promise<Tag> {
   const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/tags/${id}`, {
     ...adminFetchOptions,
     method: "PATCH",
@@ -352,12 +382,8 @@ export interface Suggestion {
   situationId: string | null;
 }
 
-export async function listSuggestions(status?: string): Promise<Suggestion[]> {
-  const params = new URLSearchParams();
-  if (status) params.set("status", status);
-  const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/suggestions?${params}`, { ...adminFetchOptions, headers: authHeaders() });
-  const body = await handle<{ suggestions: Suggestion[] | null }>(res);
-  return body.suggestions ?? [];
+export function listSuggestions(opts: PageQuery) {
+  return getPage<{ suggestions: Suggestion[]; total: number }>("suggestions", opts);
 }
 
 export async function approveSuggestion(id: string): Promise<{ suggestion: Suggestion }> {
@@ -369,7 +395,10 @@ export async function approveSuggestion(id: string): Promise<{ suggestion: Sugge
   return handle<{ suggestion: Suggestion }>(res);
 }
 
-export async function rejectSuggestion(id: string, moderationNote?: string): Promise<{ suggestion: Suggestion }> {
+export async function rejectSuggestion(
+  id: string,
+  moderationNote?: string,
+): Promise<{ suggestion: Suggestion }> {
   const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/suggestions/${id}/reject`, {
     ...adminFetchOptions,
     method: "POST",
@@ -377,4 +406,37 @@ export async function rejectSuggestion(id: string, moderationNote?: string): Pro
     body: JSON.stringify({ moderationNote }),
   });
   return handle<{ suggestion: Suggestion }>(res);
+}
+
+export interface GameRow {
+  code: string;
+  status: "completed" | "waiting_for_players" | "in_progress";
+  mode: "leader_only" | "vote_only";
+  players: number;
+  rounds: number;
+  date: string;
+  seconds: number | null;
+}
+export interface SituationRank {
+  id: string;
+  text: string;
+  played: number;
+  rating: number;
+  ratings: number;
+}
+export interface GameReport {
+  completed: number;
+  waiting: number;
+  inProgress: number;
+  avgPlayers: number;
+  avgSeconds: number;
+  avgRounds: number;
+  memes: { id: string; title: string; imageUrl: string; played: number; wins: number }[];
+  rated: SituationRank[];
+  frequent: SituationRank[];
+  games: GameRow[];
+  total: number;
+}
+export function getGames(opts: PageQuery) {
+  return getPage<GameReport>("games", opts);
 }

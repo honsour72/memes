@@ -206,3 +206,36 @@ func seedRoundForArchiveTest(t *testing.T, db *sql.DB, code string) (matchID, le
 	}
 	return matchID, leaderID, playerID, roundID
 }
+
+func TestAdminPublishesAndHidesTaggedMeme(t *testing.T) {
+	db := openStoreIntegrationDB(t, "publish_meme_test")
+	var id string
+	if err := db.QueryRow("SELECT id FROM tags WHERE slug='nsfw'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	st := New(db)
+	ctx := context.Background()
+	m, err := st.CreateMeme(ctx, CreateMemeParams{Title: "restricted", ImageURL: "/m", IsActive: true, TagIDs: []string{id}})
+	if err != nil || !m.IsActive || len(m.TagIDs) != 1 {
+		t.Fatalf("publish: %+v, %v", m, err)
+	}
+	if hand, err := st.GetRandomMemesForHand(ctx, 1, nil); err != nil || len(hand) != 0 {
+		t.Fatalf("unfiltered hand: %+v, %v", hand, err)
+	}
+	if hand, err := st.GetRandomMemesForHand(ctx, 1, []string{id}); err != nil || len(hand) != 1 {
+		t.Fatalf("restricted hand: %+v, %v", hand, err)
+	}
+	active := false
+	m, err = st.UpdateMeme(ctx, m.ID, UpdateMemeParams{IsActive: &active})
+	if err != nil || m.IsActive || len(m.TagIDs) != 1 {
+		t.Fatalf("hide: %+v, %v", m, err)
+	}
+	if hand, err := st.GetRandomMemesForHand(ctx, 1, []string{id}); err != nil || len(hand) != 0 {
+		t.Fatalf("hidden hand: %+v, %v", hand, err)
+	}
+	active = true
+	m, err = st.UpdateMeme(ctx, m.ID, UpdateMemeParams{IsActive: &active, TagIDs: []string{}})
+	if err != nil || !m.IsActive || len(m.TagIDs) != 0 {
+		t.Fatalf("restore: %+v, %v", m, err)
+	}
+}

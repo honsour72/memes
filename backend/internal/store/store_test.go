@@ -590,6 +590,7 @@ func TestCreateContentDefaultsToInactiveDrafts(t *testing.T) {
 		}
 		defer db.Close()
 
+		mock.ExpectBegin()
 		mock.ExpectQuery(`INSERT INTO memes \(title, image_url, image_sha256, language, is_active\)\s+VALUES \(\$1, \$2, \$3, \$4, \$5\)`).
 			WithArgs("Draft", "/draft.jpg", nil, "ru", false).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "title", "image_url", "language", "is_active"}).
@@ -598,6 +599,7 @@ func TestCreateContentDefaultsToInactiveDrafts(t *testing.T) {
 			WithArgs("meme-1").
 			WillReturnRows(sqlmock.NewRows([]string{"id", "slug"}))
 
+		mock.ExpectCommit()
 		meme, err := New(db).CreateMeme(context.Background(), CreateMemeParams{
 			Title: "Draft", ImageURL: "/draft.jpg", Language: "ru",
 		})

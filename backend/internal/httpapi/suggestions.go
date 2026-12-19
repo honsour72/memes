@@ -255,9 +255,13 @@ func (a *Admin) listSuggestions(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	status := r.URL.Query().Get("status")
-	items, err := a.Store.ListSuggestions(ctx, store.ListSuggestionsOpts{
+	limit, offset, ok := adminPage(w, r, 100, 200)
+	if !ok {
+		return
+	}
+	items, total, err := a.Store.ListSuggestions(ctx, store.ListSuggestionsOpts{
 		Status: status,
-		Limit:  100,
+		Limit:  limit, Offset: offset,
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "admin list suggestions", "err", err)
@@ -268,7 +272,7 @@ func (a *Admin) listSuggestions(w http.ResponseWriter, r *http.Request) {
 	for _, sug := range items {
 		out = append(out, suggestionToDTO(sug))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"suggestions": out})
+	writeJSON(w, http.StatusOK, map[string]any{"suggestions": out, "total": total})
 }
 
 func (a *Admin) approveSuggestion(w http.ResponseWriter, r *http.Request, id string) {

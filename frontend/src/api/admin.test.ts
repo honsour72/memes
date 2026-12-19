@@ -23,15 +23,32 @@ describe("admin api", () => {
   it("listSuggestions returns mixed meme and situation suggestions", async () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: true,
-      json: () => Promise.resolve({
-        suggestions: [
-          { id: "m1", kind: "meme", title: "Meme", imageUrl: "https://example.com/a.jpg", text: null, tagIds: [], status: "pending" },
-          { id: "s1", kind: "situation", title: null, imageUrl: null, text: "Situation", tagIds: [], status: "pending" },
-        ],
-      }),
+      json: () =>
+        Promise.resolve({
+          suggestions: [
+            {
+              id: "m1",
+              kind: "meme",
+              title: "Meme",
+              imageUrl: "https://example.com/a.jpg",
+              text: null,
+              tagIds: [],
+              status: "pending",
+            },
+            {
+              id: "s1",
+              kind: "situation",
+              title: null,
+              imageUrl: null,
+              text: "Situation",
+              tagIds: [],
+              status: "pending",
+            },
+          ],
+        }),
     });
 
-    const suggestions = await listSuggestions("pending");
+    const { suggestions } = await listSuggestions({ status: "pending" });
 
     expect(suggestions).toHaveLength(2);
     expect(suggestions[1].kind).toBe("situation");
@@ -46,6 +63,6 @@ describe("admin api", () => {
       json: () => Promise.resolve({ error: "failed to list suggestions" }),
     });
 
-    await expect(listSuggestions("pending")).rejects.toThrow("failed to list suggestions");
+    await expect(listSuggestions({ status: "pending" })).rejects.toThrow("failed to list suggestions");
   });
 });
