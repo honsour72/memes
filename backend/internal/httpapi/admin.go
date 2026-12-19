@@ -756,6 +756,7 @@ type createSituationJSON struct {
 	Text     string   `json:"text"`
 	Language string   `json:"language"`
 	TagIDs   []string `json:"tagIds"`
+	IsActive bool     `json:"isActive"`
 }
 
 type updateSituationJSON struct {
@@ -833,7 +834,7 @@ func (a *Admin) createSituation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, err := a.Store.CreateSituation(ctx, store.CreateSituationParams{
-		Text: body.Text, Language: body.Language, TagIDs: body.TagIDs,
+		Text: body.Text, Language: body.Language, TagIDs: body.TagIDs, IsActive: body.IsActive,
 	})
 	if err != nil {
 		slog.ErrorContext(ctx, "admin create situation", "err", err)

@@ -5,6 +5,36 @@ import (
 	"testing"
 )
 
+func TestSituationTagFailureRollsBackPublication(t *testing.T) {
+	db := openStoreIntegrationDB(t, "situation_publish_test")
+	ctx := context.Background()
+	st := New(db)
+	var tagID string
+	if err := db.QueryRow("SELECT id FROM tags WHERE slug='cnb-tech'").Scan(&tagID); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := st.CreateSituation(ctx, CreateSituationParams{Text: "draft"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Force a database error after tag validation and the situation write.
+	if _, err := db.Exec("ALTER TABLE situation_tags ADD CONSTRAINT reject_tags CHECK (false)"); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{tagID}
+	if _, err := st.CreateSituation(ctx, CreateSituationParams{Text: "new", IsActive: true, TagIDs: ids}); err == nil {
+		t.Fatal("expected tag insert failure on create")
+	}
+	active, text := true, "updated"
+	if _, err := st.UpdateSituation(ctx, draft.ID, UpdateSituationParams{Text: &text, IsActive: &active, TagIDs: ids}); err == nil {
+		t.Fatal("expected tag insert failure on update")
+	}
+	items, total, err := st.ListSituations(ctx, ListSituationsOpts{})
+	if err != nil || total != 1 || len(items) != 1 || items[0].IsActive || items[0].Text != "draft" {
+		t.Fatalf("only the original draft should remain: %+v, %v", items, err)
+	}
+}
+
 func TestGetRandomSituationForMatchEnforcesExplicitTagSelection(t *testing.T) {
 	db := openStoreIntegrationDB(t, "situation_explicit_tags_test")
 	ctx := context.Background()

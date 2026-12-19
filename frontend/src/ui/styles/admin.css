@@ -77,7 +77,7 @@
 }
 .am-nav a:hover,
 .am-side-actions a:hover,
-.am-picture:hover {
+.am-meme:hover .am-picture {
   background: var(--accent-soft);
   color: var(--ink);
 }
@@ -333,6 +333,12 @@
 .am-meme.is-selected {
   outline: 2px solid var(--ink);
   outline-offset: 1px;
+}
+.am-shell [data-openable] {
+  cursor: pointer;
+}
+.am-shell article[data-openable]:hover {
+  border-color: var(--muted);
 }
 .am-gallery {
   display: grid;

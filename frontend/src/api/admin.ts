@@ -228,6 +228,7 @@ export function listSituations(opts: PageQuery) {
 
 export async function createSituation(input: {
   text: string;
+  isActive: boolean;
   language?: string;
   tagIds?: string[];
 }): Promise<AdminSituation> {

@@ -621,6 +621,7 @@ func TestCreateContentDefaultsToInactiveDrafts(t *testing.T) {
 		}
 		defer db.Close()
 
+		mock.ExpectBegin()
 		mock.ExpectQuery(`INSERT INTO situations \(text, language, is_active\)\s+VALUES \(\$1, \$2, \$3\)`).
 			WithArgs("Draft situation", "ru", false).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "text", "language", "is_active"}).
@@ -629,6 +630,7 @@ func TestCreateContentDefaultsToInactiveDrafts(t *testing.T) {
 			WithArgs("situation-1").
 			WillReturnRows(sqlmock.NewRows([]string{"id", "slug"}))
 
+		mock.ExpectCommit()
 		situation, err := New(db).CreateSituation(context.Background(), CreateSituationParams{
 			Text: "Draft situation", Language: "ru",
 		})

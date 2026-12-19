@@ -19,6 +19,7 @@ import {
   imageUrl,
   Labels,
   Pager,
+  recordProps,
   Refresh,
   Status,
   TagSelect,
@@ -83,7 +84,11 @@ export function Memes({ onChanged }: Refresh) {
         {rows.map((m, i) => {
           const name = m.title || "Без названия";
           return (
-            <article className={"am-meme" + (selected.ids.includes(m.id) ? " is-selected" : "")} key={m.id}>
+            <article
+              className={"am-meme" + (selected.ids.includes(m.id) ? " is-selected" : "")}
+              key={m.id}
+              {...recordProps(() => setEdit(m))}
+            >
               <button
                 type="button"
                 className="am-picture"

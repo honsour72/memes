@@ -292,7 +292,8 @@ use the query string so links work after sign-in and on reload.
   in this UI. Choose hidden when uploading drafts. Scripts omitting
   `isActive` still create hidden entries.
 - **Situations** (`/admin/situations`) — edit text and tags, bulk import TXT,
-  activate or hide.
+  activate or hide. New situations default to active in the admin UI.
+  The selected status and tags apply to every non-empty line.
 - **Tags** (`/admin/tags`) — create, archive/restore, and hide tags from the public game setup picker.
   The tag namespace is shared between memes and situations.
   Three flags drive behaviour beyond admin browsing:
@@ -329,9 +330,10 @@ loopback, private, link-local, metadata and other non-public addresses on the
 initial request and every redirect, then validates and stores the downloaded
 image locally. External image URLs are never served directly to players.
 
-New memes and situations are created as inactive drafts. Assign and verify
-their tags in `/admin`, then activate them; inactive content never enters a
-game pool.
+Click a meme, situation or tag card or table row to edit it. Only completed
+games open results. Checkboxes and action buttons work independently.
+Admin API clients that omit `isActive` create hidden memes and situations.
+Hidden content stays out of the game pool.
 
 The trusted `scripts/import-pictures.sh` workflow is the exception for a
 pre-reviewed collection: after Admin API validation it activates every newly

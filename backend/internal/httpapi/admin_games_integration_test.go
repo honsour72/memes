@@ -6,6 +6,39 @@ import (
 	"testing"
 )
 
+func TestAdminSituationVisibility(t *testing.T) {
+	db := openMultiplayerIntegrationDB(t, "admin_situation_test")
+	server := httptest.NewServer(NewAppWithGame(db).WithAdmin(nil, "staff", "", "", "").Handler())
+	t.Cleanup(server.Close)
+	url := server.URL + apiV1Prefix + "/admin/situations"
+	var tagID string
+	if err := db.QueryRow("SELECT id FROM tags WHERE slug='nsfw'").Scan(&tagID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		active bool
+	}{
+		{"active", true}, {"hidden", false}, {"omitted", false},
+	} {
+		body := map[string]any{"text": tc.name, "tagIds": []string{tagID}}
+		if tc.name != "omitted" {
+			body["isActive"] = tc.active
+		}
+		var response struct{ Situation adminSituationDTO }
+		doMultiplayerAPIRequest(t, server.Client(), http.MethodPost, url, "staff", body, 201, &response)
+		s := response.Situation
+		if s.IsActive != tc.active || len(s.TagIDs) != 1 || s.TagIDs[0] != tagID {
+			t.Fatalf("create %s: %+v", tc.name, s)
+		}
+	}
+	var list struct{ Situations []adminSituationDTO }
+	doMultiplayerAPIRequest(t, server.Client(), http.MethodGet, url+"?status=active", "staff", nil, 200, &list)
+	if len(list.Situations) != 1 || list.Situations[0].Text != "active" {
+		t.Fatalf("active list: %+v", list)
+	}
+}
+
 func TestAdminGamesAndCatalog(t *testing.T) {
 	db := openMultiplayerIntegrationDB(t, "admin_games_test")
 	server := httptest.NewServer(NewAppWithGame(db).WithAdmin(nil, "staff", "", "", "").Handler())

@@ -1912,9 +1912,11 @@ func (s *Store) ListMemes(ctx context.Context, opts ListMemesOpts) ([]MemeListIt
 	return out, total, nil
 }
 
-func populateMemeTags(ctx context.Context, db interface {
+type tagQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, m *MemeListItem) error {
+}
+
+func populateMemeTags(ctx context.Context, db tagQuerier, m *MemeListItem) error {
 	rows, err := db.QueryContext(ctx, `
 		SELECT t.id, t.slug FROM meme_tags mt
 		JOIN tags t ON t.id = mt.tag_id
@@ -2019,72 +2021,53 @@ func (s *Store) AdminSummary(ctx context.Context) (*AdminSummary, error) {
 }
 
 func (s *Store) CreateSituation(ctx context.Context, p CreateSituationParams) (*SituationListItem, error) {
-	if err := s.validateTagIDs(ctx, p.TagIDs, "situation", false); err != nil {
-		return nil, err
-	}
 	var language interface{}
 	if p.Language != "" {
 		language = p.Language
 	}
-	row := s.DB.QueryRowContext(ctx, `
+	return s.saveSituation(ctx, p.TagIDs, `
 		INSERT INTO situations (text, language, is_active)
 		VALUES ($1, $2, $3)
 		RETURNING id, text, language, is_active
 	`, p.Text, language, p.IsActive)
-	var si SituationListItem
-	if err := row.Scan(&si.ID, &si.Text, &si.Language, &si.IsActive); err != nil {
-		return nil, err
-	}
-	if len(p.TagIDs) > 0 {
-		if err := s.SetSituationTags(ctx, si.ID, p.TagIDs); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.populateSituationTags(ctx, &si); err != nil {
-		return nil, err
-	}
-	return &si, nil
 }
 
 func (s *Store) UpdateSituation(ctx context.Context, id string, p UpdateSituationParams) (*SituationListItem, error) {
-	if p.TagIDs != nil {
-		if err := s.validateTagIDs(ctx, p.TagIDs, "situation", false); err != nil {
-			return nil, err
-		}
+	return s.saveSituation(ctx, p.TagIDs, `
+		UPDATE situations
+		SET text = COALESCE(trim($1::text), text),
+		    language = CASE WHEN $2::text IS NULL THEN language ELSE NULLIF(trim($2), '') END,
+		    is_active = COALESCE($3, is_active)
+		WHERE id = $4
+		RETURNING id, text, language, is_active
+	`, p.Text, p.Language, p.IsActive, id)
+}
+
+// Publish the situation and its restrictions together. A nil tag list keeps
+// existing assignments, while an explicit empty list clears them.
+func (s *Store) saveSituation(ctx context.Context, tagIDs []string, query string, args ...any) (*SituationListItem, error) {
+	if err := s.validateTagIDs(ctx, tagIDs, "situation", false); err != nil {
+		return nil, err
 	}
-	current, err := s.GetSituationRaw(ctx, id)
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	if current == nil {
-		return nil, sql.ErrNoRows
-	}
-	text := current.Text
-	if p.Text != nil {
-		text = strings.TrimSpace(*p.Text)
-	}
-	language := current.Language
-	if p.Language != nil {
-		v := strings.TrimSpace(*p.Language)
-		language = sql.NullString{String: v, Valid: v != ""}
-	}
-	isActive := current.IsActive
-	if p.IsActive != nil {
-		isActive = *p.IsActive
-	}
-	if _, err := s.DB.ExecContext(ctx, `
-		UPDATE situations
-		SET text = $1, language = $2, is_active = $3
-		WHERE id = $4
-	`, text, language, isActive, id); err != nil {
+	defer tx.Rollback()
+	var si SituationListItem
+	row := tx.QueryRowContext(ctx, query, args...)
+	if err := row.Scan(&si.ID, &si.Text, &si.Language, &si.IsActive); err != nil {
 		return nil, err
 	}
-	if p.TagIDs != nil {
-		if err := s.SetSituationTags(ctx, id, p.TagIDs); err != nil {
+	if tagIDs != nil {
+		if err := replaceTags(ctx, tx, "situation_tags", "situation_id", si.ID, tagIDs); err != nil {
 			return nil, err
 		}
 	}
-	return s.GetSituationRaw(ctx, id)
+	if err := populateSituationTags(ctx, tx, &si); err != nil {
+		return nil, err
+	}
+	return &si, tx.Commit()
 }
 
 type ListSituationsOpts struct {
@@ -2146,8 +2129,8 @@ func (s *Store) ListSituations(ctx context.Context, opts ListSituationsOpts) ([]
 	return out, total, nil
 }
 
-func (s *Store) populateSituationTags(ctx context.Context, si *SituationListItem) error {
-	rows, err := s.DB.QueryContext(ctx, `
+func populateSituationTags(ctx context.Context, db tagQuerier, si *SituationListItem) error {
+	rows, err := db.QueryContext(ctx, `
 		SELECT t.id, t.slug FROM situation_tags st
 		JOIN tags t ON t.id = st.tag_id
 		WHERE st.situation_id = $1
@@ -2217,7 +2200,7 @@ func (s *Store) GetSituationRaw(ctx context.Context, id string) (*SituationListI
 		}
 		return nil, err
 	}
-	if err := s.populateSituationTags(ctx, &si); err != nil {
+	if err := populateSituationTags(ctx, s.DB, &si); err != nil {
 		return nil, err
 	}
 	return &si, nil

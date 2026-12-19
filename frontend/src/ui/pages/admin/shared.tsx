@@ -199,10 +199,10 @@ export function Labels({ slugs }: { slugs: string[] }) {
     </div>
   );
 }
-export function Status({ active }: { active: boolean }) {
+export function Status({ active, situation }: { active: boolean; situation?: boolean }) {
   return (
     <Tag bordered={false} color={active ? "green" : "default"}>
-      {active ? "Активен" : "Скрыт"}
+      {situation ? (active ? "Активна" : "Скрыта") : active ? "Активен" : "Скрыт"}
     </Tag>
   );
 }
@@ -300,6 +300,24 @@ export async function eachSelected(ids: string[], action: (id: string) => Promis
 }
 
 type Column<T> = TableColumnType<T> & { title: string; key: string };
+// Keep native buttons/links as the keyboard targets. A click on the rest of
+// the record is a shortcut, except when selecting text or using a popover.
+export function recordProps(open?: () => void) {
+  if (!open) return {};
+  return {
+    "data-openable": true,
+    onClick(event: React.MouseEvent<HTMLElement>) {
+      const { currentTarget, target } = event;
+      if (event.defaultPrevented || !(target instanceof Element) || !currentTarget.contains(target)) return;
+      if (target.closest("a, button, input, label, select, textarea, [role=button], .ant-table-selection-column"))
+        return;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && currentTarget.contains(selection.anchorNode)) return;
+      open();
+    },
+  };
+}
+
 function readColumns(key: string, defaults: string[]): string[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -313,14 +331,20 @@ export function Records<T extends { id: string }>({
   settings,
   selected,
   mobile,
+  onOpen,
+  canOpen,
 }: {
   rows: T[];
   columns: Column<T>[];
   settings?: string;
   selected?: Selection;
   mobile: (row: T) => React.ReactNode;
+  onOpen?: (row: T) => void;
+  canOpen?: (row: T) => boolean;
 }) {
   const compact = useCompact();
+  const propsFor = (row: T) =>
+    recordProps(onOpen && (!canOpen || canOpen(row)) ? () => onOpen(row) : undefined);
   const keys = columns.map((c) => c.key);
   const prefix = "admin." + settings;
   const [order, reorder] = useState(() => [...new Set([...readColumns(prefix + ".columns", keys), ...keys])]);
@@ -344,7 +368,7 @@ export function Records<T extends { id: string }>({
       <div className="am-stack">
         {rows.length ? (
           rows.map((row) => (
-            <article className="am-mobile" key={row.id}>
+            <article className="am-mobile" key={row.id} {...propsFor(row)}>
               {mobile(row)}
             </article>
           ))
@@ -408,6 +432,7 @@ export function Records<T extends { id: string }>({
       )}
       <Table<T>
         rowKey="id"
+        onRow={propsFor}
         pagination={false}
         size="middle"
         dataSource={rows}

@@ -1,5 +1,5 @@
 import { GameSummary, duration, number } from "./GameSummary";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button, Image, Segmented, Select, Space, Tag, Tabs } from "antd";
 import { ArrowRightOutlined, ReloadOutlined, StarFilled } from "@ant-design/icons";
 import {
@@ -33,9 +33,11 @@ function badge(row: GameRow) {
     </Tag>
   );
 }
+const completed = (row: GameRow) => row.status === "completed";
+const resultsPath = (row: GameRow) => `/match/${row.code}/results`;
 function results(row: GameRow) {
-  return row.status === "completed" ? (
-    <Link className="am-link" to={"/match/" + row.code + "/results"}>
+  return completed(row) ? (
+    <Link className="am-link" to={resultsPath(row)}>
       Итоги <ArrowRightOutlined />
     </Link>
   ) : null;
@@ -134,6 +136,7 @@ function Tops({ data, rank, change }: { data: GameReport; rank: string; change: 
 }
 export function Games() {
   const page = usePage();
+  const navigate = useNavigate();
   const period = page.oneOf("period", ["all", "7", "30"]);
   const status = page.oneOf("status", ["", ...Object.keys(statusNames)]);
   const query = { period, status, q: page.get("q"), ...page.range };
@@ -191,6 +194,8 @@ export function Games() {
             <>
               <Records
                 rows={data.games.map((g) => ({ ...g, id: g.code }))}
+                canOpen={completed}
+                onOpen={(row) => navigate(resultsPath(row))}
                 columns={[
                   { key: "code", title: "Код", render: (_, r) => <b>{r.code}</b> },
                   {

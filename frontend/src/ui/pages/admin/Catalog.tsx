@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Button, Checkbox, Input, Popconfirm, Select, Space, Tag, Upload } from "antd";
+import { Alert, Button, Checkbox, Input, Popconfirm, Segmented, Select, Space, Tag, Upload } from "antd";
 import { EditOutlined, LinkOutlined, PlusOutlined, UploadOutlined } from "@ant-design/icons";
 import * as api from "../../../api/admin";
 import {
@@ -64,6 +64,7 @@ export function Situations({ onChanged }: Refresh) {
           <Records
             settings="situations"
             rows={rows}
+            onOpen={setEdit}
             selected={selected}
             columns={[
               { key: "text", title: "Ситуация", dataIndex: "text" },
@@ -72,7 +73,7 @@ export function Situations({ onChanged }: Refresh) {
                 key: "status",
                 title: "Статус",
                 width: 115,
-                render: (_, s) => <Status active={s.isActive} />,
+                render: (_, s) => <Status situation active={s.isActive} />,
               },
               { key: "actions", title: "Действия", width: 210, render: (_, s) => actions(s) },
             ]}
@@ -80,7 +81,7 @@ export function Situations({ onChanged }: Refresh) {
               <>
                 <div className="am-between">
                   {selected.check(s.id, s.text)}
-                  <Status active={s.isActive} />
+                  <Status situation active={s.isActive} />
                 </div>
                 <b>{s.text}</b>
                 <Labels slugs={s.tagSlugs} />
@@ -109,8 +110,8 @@ export function Situations({ onChanged }: Refresh) {
             setBulk(false);
             setEdit(undefined);
           }}
-          saved={() => {
-            if (edit === null) page.change({ q: "", tagId: "", status: "hidden" });
+          saved={(active) => {
+            if (edit === null) page.change({ q: "", tagId: "", status: active ? "active" : "hidden" });
             refresh();
           }}
         />
@@ -129,10 +130,11 @@ function SituationEditor({
   bulk: api.AdminSituation[];
   tags: api.Tag[];
   close: () => void;
-  saved: () => void;
+  saved: (active: boolean) => void;
 }) {
   const action = useAction();
   const [text, set] = useState(item?.text ?? "");
+  const [active, setActive] = useState(true);
   const [tagIds, setTags] = useState(item?.tagIds ?? []);
   const [error, setError] = useState("");
   const submit = () =>
@@ -158,17 +160,17 @@ function SituationEditor({
             .filter(Boolean);
           for (let i = 0; i < lines.length; i++) {
             try {
-              await api.createSituation({ text: lines[i], language: "ru", tagIds });
+              await api.createSituation({ text: lines[i], language: "ru", tagIds, isActive: active });
             } catch (e) {
               set(lines.slice(i).join("\n"));
-              if (i > 0) saved();
+              if (i > 0) saved(active);
               throw e;
             }
           }
         }
       },
       () => {
-        saved();
+        saved(active);
         close();
       },
     );
@@ -190,32 +192,41 @@ function SituationEditor({
             onChange={(e) => set(e.target.value)}
           />
           {!item && (
-            <>
-              <Upload
-                accept=".txt,text/plain"
-                showUploadList={false}
-                beforeUpload={(file) => {
-                  setError("");
-                  file
-                    .text()
-                    .then(set)
-                    .catch(() => setError("Не удалось прочитать файл"));
-                  return false;
-                }}
-              >
-                <Button icon={<UploadOutlined />}>Загрузить из TXT</Button>
-              </Upload>
-              <Alert
-                type="info"
-                message="Новые ситуации появятся в скрытых. После проверки их можно активировать."
-              />
-            </>
+            <Upload
+              accept=".txt,text/plain"
+              showUploadList={false}
+              beforeUpload={(file) => {
+                setError("");
+                file
+                  .text()
+                  .then(set)
+                  .catch(() => setError("Не удалось прочитать файл"));
+                return false;
+              }}
+            >
+              <Button icon={<UploadOutlined />}>Загрузить из TXT</Button>
+            </Upload>
           )}
         </Field>
       )}
       <Field label="Теги">
         <TagSelect tags={tags} value={tagIds} onChange={setTags} />
       </Field>
+      {!item && !bulk.length && (
+        <Field label="Статус">
+          <Segmented
+            block
+            disabled={action.busy}
+            value={active ? "active" : "hidden"}
+            options={[
+              { label: "Активна", value: "active" },
+              { label: "Скрыта", value: "hidden" },
+            ]}
+            onChange={(v) => setActive(v === "active")}
+          />
+          {text.trim().includes("\n") && <small>Статус и теги применятся ко всем ситуациям.</small>}
+        </Field>
+      )}
     </Editor>
   );
 }
@@ -322,6 +333,7 @@ export function Tags({ onChanged }: Refresh) {
           <Records
             settings="tags"
             rows={rows}
+            onOpen={setEdit}
             selected={selected}
             columns={[
               { key: "label", title: "Название", dataIndex: "label" },
