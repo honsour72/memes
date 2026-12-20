@@ -7,10 +7,9 @@ type ScoreGroup = {
   players: MatchStatePlayer[];
 };
 
-function groupByScore(players: MatchStatePlayer[]): ScoreGroup[] {
-  const sorted = [...players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
+function groupByScore(standings: MatchStatePlayer[]): ScoreGroup[] {
   const groups: ScoreGroup[] = [];
-  for (const [index, player] of sorted.entries()) {
+  for (const [index, player] of standings.entries()) {
     const current = groups[groups.length - 1];
     if (current && current.score === player.score) {
       current.players.push(player);
@@ -21,17 +20,15 @@ function groupByScore(players: MatchStatePlayer[]): ScoreGroup[] {
   return groups;
 }
 
-export const ResultsPodium: React.FC<{ players: MatchStatePlayer[] }> = ({ players }) => {
-  const groups = groupByScore(players);
-  const podiumGroups = groups.filter((group) => group.place <= 3);
-  const remainingGroups = groups.filter((group) => group.place > 3);
+export const ResultsPodium: React.FC<{ standings: MatchStatePlayer[] }> = ({ standings }) => {
+  const groups = groupByScore(standings);
   const visualOrder = [2, 1, 3];
 
   return (
     <div className="results-podium-wrap">
       <div className="results-podium" aria-label="Пьедестал победителей">
         {visualOrder.map((place) => {
-          const group = podiumGroups.find((item) => item.place === place);
+          const group = groups.find((item) => item.place === place);
           return (
             <div key={place} className={`podium-step podium-step-${place} ${group ? "" : "podium-step-empty"}`}>
               <div className="podium-players">
@@ -49,21 +46,17 @@ export const ResultsPodium: React.FC<{ players: MatchStatePlayer[] }> = ({ playe
       </div>
 
       {groups.some((group) => group.players.length > 1) && (
-        <p className="muted results-tie-note">При равном счёте игроки делят место. Следующее место учитывает всех игроков выше.</p>
+        <p className="muted results-tie-note">При равном счёте игроки делят место.</p>
       )}
 
-      {remainingGroups.length > 0 && (
-        <ol className="results-rest-list" aria-label="Остальные игроки">
-          {remainingGroups.map((group) => (
-            <li key={`${group.place}-${group.score}`} className="results-row">
-              <span>
-                #{group.place} {group.players.map((player) => player.displayName).join(", ")}
-              </span>
-              <span className="score-badge">{group.score}</span>
-            </li>
-          ))}
-        </ol>
-      )}
+      <ul className="results-score-list" aria-label="Счёт игроков">
+        {standings.map((player) => (
+          <li key={player.id} className="results-row">
+            <span>{player.displayName}</span>
+            <span className="score-badge">{player.score}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 };

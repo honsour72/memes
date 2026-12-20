@@ -75,7 +75,7 @@ export const ResultsPage = () => {
                 {roundHistory.length === 0 && <p className="muted">Пока нечего оценивать.</p>}
                 {roundHistory.map((round) => (
                   <div key={round.situationId} className="situation-rating-row">
-                    <span>{round.situationText}</span>
+                    <span className="situation-text">{round.situationText}</span>
                     <Rate
                       allowClear={false}
                       value={ratings[round.situationId] ?? 0}

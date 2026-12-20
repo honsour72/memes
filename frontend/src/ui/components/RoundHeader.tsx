@@ -49,7 +49,7 @@ export const RoundHeader = ({ roundIndex, situationLimit, situation, viewKey, de
         <p className="play-kicker">{formatRoundLabel(roundIndex, situationLimit)}</p>
         {deadlineAt && <RoundTimer deadlineAt={deadlineAt} serverTime={serverTime} />}
       </div>
-      <h1 key={roundIndex} className="round-situation-enter">{situation}</h1>
+      <h1 key={roundIndex} className="round-situation-enter situation-text">{situation}</h1>
     </header>
   );
 };

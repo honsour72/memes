@@ -34,7 +34,8 @@ describe("SharedTable", () => {
   it("shows submitted memes without identifying authors on the shared table", () => {
     render(<SharedTable round={submissionRound} players={players} />);
 
-    expect(screen.getByRole("img", { name: /мем alice/i })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Мем 1" })).toBeTruthy();
+    expect(screen.queryByAltText("Мем Alice")).toBeNull();
     expect(screen.queryByText("Alice")).toBeNull();
     expect(screen.getByRole("button", { name: "Мем 1" })).toBeTruthy();
     expect(screen.getByText("Мемы на столе: 1 из 1")).toBeTruthy();

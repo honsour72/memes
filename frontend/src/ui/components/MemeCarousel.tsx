@@ -58,7 +58,7 @@ export const MemeCarousel = ({
   return (
     <div className="meme-carousel" role="group" aria-label="Моя рука">
       {items.map((item, index) => {
-        const label = item.title?.trim() || `Мем ${index + 1}`;
+        const label = `Мем ${index + 1}`;
         const selected = item.id === selectedId;
         return (
           <button
@@ -80,7 +80,6 @@ export const MemeCarousel = ({
             }}
           >
             <MemeImage className="meme-carousel-image" src={item.imageUrl} alt={label} />
-            <span className="meme-carousel-caption">{label}</span>
           </button>
         );
       })}

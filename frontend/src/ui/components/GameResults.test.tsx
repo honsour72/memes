@@ -53,9 +53,14 @@ describe("GameResults", () => {
     ];
     render(<MemoryRouter><GameResults players={matchPlayers} rounds={[]} historyError={null} /></MemoryRouter>);
 
-    const remaining = screen.getByRole("list", { name: "Остальные игроки" });
-    expect(within(remaining).getByText(/#5 mary_jane/)).toBeTruthy();
-    expect(within(remaining).getByText("1")).toBeTruthy();
+    const scores = screen.getByRole("list", { name: "Счёт игроков" });
+    const rows = within(scores).getAllByRole("listitem");
+    const expected = [["Emir", "5"], ["Misha", "3"], ["Second", "3"], ["Third", "3"], ["mary_jane", "1"]];
+    expect(rows).toHaveLength(expected.length);
+    expected.forEach(([name, score], index) => {
+      expect(within(rows[index]).getByText(name)).toBeTruthy();
+      expect(within(rows[index]).getByText(score)).toBeTruthy();
+    });
     const podium = screen.getByLabelText("Пьедестал победителей");
     for (const name of ["Misha", "Second", "Emir", "Third"]) {
       expect(within(podium).getByText(name)).toBeTruthy();
@@ -73,7 +78,8 @@ describe("GameResults", () => {
     expect(screen.getByText("3 очка")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Раунд 1" })).toBeTruthy();
     expect(screen.getByText("Когда тест наконец прошёл")).toBeTruthy();
-    expect(screen.getByRole("img", { name: "Мем Alice" })).toBeTruthy();
+    expect(screen.queryByAltText("Мем Alice")).toBeNull();
+    expect(within(screen.getAllByRole("article")[0]).getByRole("img", { name: "Мем 1" })).toBeTruthy();
     expect(screen.getByText("Победитель")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Новая игра" }).getAttribute("href")).toBe("/create");
   });
@@ -87,7 +93,7 @@ describe("GameResults", () => {
 
     const heading = screen.getByRole("heading", { name: "Раунд 2 — пропущен" });
     const round = heading.closest("article")!;
-    expect(within(round).getByRole("img", { name: "Мем Bob" })).toBeTruthy();
+    expect(within(round).getByRole("img", { name: "Мем 1" })).toBeTruthy();
     expect(within(round).getByText("Bob")).toBeTruthy();
     expect(within(round).queryByText("Победитель")).toBeNull();
   });

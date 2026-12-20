@@ -20,7 +20,7 @@ test("theme persists per device", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
-test("the start button follows the entire roster even when the QR code is open", async ({ page, request }) => {
+test("the join QR stays visible and the start button follows the entire roster", async ({ page, request }) => {
   const created = page.waitForResponse(r => r.url().endsWith("/api/v1/matches") && r.status() === 201);
   const { code } = await createRoom(page, "vote_only", { playerCount: 5, situationCount: 6 });
   const url = (await created).url() + "/" + code + "/join";
@@ -33,16 +33,14 @@ test("the start button follows the entire roster even when the QR code is open",
   await expect(last.getByRole("button", { name: "Убрать" })).toBeVisible();
   for (const [width, height] of [[1440, 1000], [768, 900], [390, 844], [320, 568]]) {
     await page.setViewportSize({ width, height });
-    for (const qr of [false, true]) {
-      if (qr) await page.getByRole("button", { name: "Показать QR" }).click();
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await expectNoDocumentOverflow(page);
-      const row = await last.boundingBox();
-      expect((await start.boundingBox())!.y).toBeGreaterThanOrEqual(row!.y + row!.height);
-      await last.getByRole("button", { name: "Убрать" }).click({ trial: true });
-      await start.click({ trial: true });
-      if (qr) await page.getByRole("button", { name: "Скрыть QR" }).click();
-    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole("img", { name: "QR-код для входа" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /QR/ })).toHaveCount(0);
+    await expectNoDocumentOverflow(page);
+    const row = await last.boundingBox();
+    expect((await start.boundingBox())!.y).toBeGreaterThanOrEqual(row!.y + row!.height);
+    await last.getByRole("button", { name: "Убрать" }).click({ trial: true });
+    await start.click({ trial: true });
   }
 });
 
@@ -67,7 +65,7 @@ test("responsive public pages do not overflow the document", async ({ browser, p
           await expectNoDocumentOverflow(page);
         }
         if (path.endsWith("/lobby")) {
-          await page.getByRole("button", { name: "Показать QR", exact: true }).click();
+          await expect(page.getByRole("img", { name: "QR-код для входа" })).toBeVisible();
           await expectNoDocumentOverflow(page);
           const collision = await page.locator(".invite-block").evaluate((block) => {
             const code = block.querySelector(".invite-code")!.getBoundingClientRect();
@@ -79,6 +77,8 @@ test("responsive public pages do not overflow the document", async ({ browser, p
       }
 
       await table.page.goto(`/match/${room.code}/table`);
+      await expect(table.page.getByRole("img", { name: "QR-код для входа" })).toBeVisible();
+      await expect(table.page.getByRole("button", { name: /QR/ })).toHaveCount(0);
       await expectNoDocumentOverflow(table.page);
     }
   } finally {

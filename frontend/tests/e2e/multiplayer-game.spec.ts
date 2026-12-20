@@ -37,6 +37,9 @@ async function createFourPlayerGame(
 
   await room.host.page.getByRole("button", { name: "Начать игру" }).click();
   await Promise.all(players.map(({ page }) => expect(page).toHaveURL(new RegExp(`/match/${room.code}/play$`))));
+  for (const screen of [hostPage, alice.page, table.page]) {
+    await expect(screen.getByRole("heading", { level: 1 })).toHaveCSS("white-space", "pre-line");
+  }
 
   return { code: room.code, players, table };
 }
@@ -68,6 +71,14 @@ test.describe("multiplayer game", () => {
       await expect(game.table.page.getByRole("heading", { name: "Итоги игры" })).toBeVisible();
       await expect(game.table.page.getByRole("heading", { name: "Host" })).toBeVisible();
       await expect(game.table.page.getByRole("article", { name: /^Раунд / })).toHaveCount(5);
+      for (const screen of [page, game.table.page]) {
+        const scores = screen.getByRole("list", { name: "Счёт игроков" });
+        await expect(scores.getByRole("listitem")).toHaveCount(game.players.length);
+        await expect(scores).not.toContainText("#");
+        await expect(screen.locator(".round-history-card header p").first()).toHaveCSS("white-space", "pre-line");
+      }
+      await page.getByRole("button", { name: "Оценить ситуации" }).click();
+      await expect(page.locator(".situation-rating-row > span").first()).toHaveCSS("white-space", "pre-line");
       await expect(game.table.page.getByRole("link", { name: "Новая игра" })).toBeVisible();
     } finally {
       await closeExtraContexts(game.players, game.table.context);

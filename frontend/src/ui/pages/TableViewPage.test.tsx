@@ -111,7 +111,7 @@ describe("TableViewPage", () => {
     renderPage();
 
     expect(screen.getByText("Раунд 3 из 10")).toBeTruthy();
-    expect(screen.getByRole("img", { name: "Мем Alice" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Мем 1" })).toBeTruthy();
     expect(screen.getByText("Мемы на столе: 1 из 1")).toBeTruthy();
     expect(screen.getByText("Alice: 2")).toBeTruthy();
   });

@@ -62,7 +62,7 @@ export const SharedTable = ({
                 <MemeImage
                   className="shared-table-image"
                   src={submission.meme.imageUrl}
-                  alt={submission.meme.title?.trim() || label}
+                  alt={label}
                 />
               </button>
             );

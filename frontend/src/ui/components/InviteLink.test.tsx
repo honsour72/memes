@@ -26,13 +26,11 @@ describe("InviteLink", () => {
     expect(screen.getByRole("button", { name: "Скопировано" })).toBeTruthy();
   });
 
-  it("toggles a 200 pixel QR code", () => {
-    const { container } = render(<InviteLink code="ABCD" url="https://memes.example/match/ABCD" />);
+  it("always shows the join QR code without a toggle", () => {
+    render(<InviteLink code="ABCD" url="https://memes.example/match/ABCD" />);
 
-    expect(container.querySelector(".invite-qr svg")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Показать QR" }));
-    expect(container.querySelector(".invite-qr svg")?.getAttribute("width")).toBe("200");
-    expect(screen.getByRole("button", { name: "Скрыть QR" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "QR-код для входа" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /QR/i })).toBeNull();
   });
 
   it("keeps a selectable URL and explains clipboard failure", async () => {

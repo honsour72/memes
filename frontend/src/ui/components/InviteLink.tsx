@@ -1,17 +1,15 @@
 import { useState } from "react";
 import { Button, Input } from "antd";
-import { CopyOutlined, QrcodeOutlined } from "@ant-design/icons";
+import { CopyOutlined } from "@ant-design/icons";
 import { QRCodeSVG } from "qrcode.react";
 
 interface InviteLinkProps {
   code: string;
   url: string;
-  qrInitiallyVisible?: boolean;
 }
 
-export const InviteLink = ({ code, url, qrInitiallyVisible = false }: InviteLinkProps) => {
+export const InviteLink = ({ code, url }: InviteLinkProps) => {
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "manual">("idle");
-  const [showQR, setShowQR] = useState(qrInitiallyVisible);
 
   const handleCopy = async () => {
     try {
@@ -38,36 +36,18 @@ export const InviteLink = ({ code, url, qrInitiallyVisible = false }: InviteLink
           readOnly
           onFocus={(event) => event.currentTarget.select()}
         />
-        <div className="invite-buttons">
-          <Button icon={<CopyOutlined aria-hidden="true" />} onClick={handleCopy}>
-            {copyStatus === "copied" ? "Скопировано" : "Копировать ссылку"}
-          </Button>
-          <Button
-            icon={<QrcodeOutlined aria-hidden="true" />}
-            aria-expanded={showQR}
-            onClick={() => setShowQR((v) => !v)}
-          >
-            {showQR ? "Скрыть QR" : "Показать QR"}
-          </Button>
-        </div>
+        <Button block icon={<CopyOutlined aria-hidden="true" />} onClick={handleCopy}>
+          {copyStatus === "copied" ? "Скопировано" : "Копировать ссылку"}
+        </Button>
         {copyStatus === "manual" && (
           <span className="muted" role="status">
             Скопируйте ссылку вручную
           </span>
         )}
       </div>
-      {showQR && (
-        <div className="invite-qr">
-          <QRCodeSVG
-            value={url}
-            size={200}
-            level="M"
-            includeMargin
-            role="img"
-            aria-label="QR-код для входа"
-          />
-        </div>
-      )}
+      <div className="invite-qr">
+        <QRCodeSVG value={url} size={200} level="M" includeMargin role="img" aria-label="QR-код для входа" />
+      </div>
     </section>
   );
 };

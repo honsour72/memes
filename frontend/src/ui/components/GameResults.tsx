@@ -50,7 +50,7 @@ export const GameResults = ({ players, rounds, historyError }: GameResultsProps)
         </section>
       )}
 
-      {standings.length > 0 && <ResultsPodium players={standings} />}
+      {standings.length > 0 && <ResultsPodium standings={standings} />}
 
       <ActionLink to="/create" type="primary" className="game-results-new-game">
         Новая игра
@@ -80,14 +80,14 @@ export const GameResults = ({ players, rounds, historyError }: GameResultsProps)
                       Раунд {round.roundIndex}
                       {round.isSkipped ? " — пропущен" : ""}
                     </h3>
-                    <p>{round.situationText}</p>
+                    <p className="situation-text">{round.situationText}</p>
                   </header>
 
                   {round.submissions.length === 0 ? (
                     <p className="muted">В этом раунде мемы не отправляли.</p>
                   ) : (
                     <div className="round-history-memes">
-                      {round.submissions.map((submission) => {
+                      {round.submissions.map((submission, index) => {
                         const isWinner = !round.isSkipped && submission.isWinner;
                         return (
                           <figure
@@ -96,7 +96,7 @@ export const GameResults = ({ players, rounds, historyError }: GameResultsProps)
                           >
                             <MemeImage
                               src={submission.meme.imageUrl}
-                              alt={submission.meme.title?.trim() || `Мем ${submission.playerName}`}
+                              alt={`Мем ${index + 1}`}
                               className="round-history-image"
                             />
                             <figcaption>

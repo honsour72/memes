@@ -3,11 +3,21 @@ import { describe, expect, it, vi } from "vitest";
 import { MemeCarousel } from "./MemeCarousel";
 
 const hand = [
-  { id: "meme-1", title: "Мем 1", imageUrl: "/static/meme-1.webp" },
-  { id: "meme-2", title: "Мем 2", imageUrl: "/static/meme-2.webp" },
+  { id: "meme-1", title: "Кот в очках", imageUrl: "/static/meme-1.webp" },
+  { id: "meme-2", imageUrl: "/static/meme-2.webp" },
 ];
 
 describe("MemeCarousel", () => {
+  it("shows images without captions and labels cards by position for screen readers", () => {
+    render(<MemeCarousel items={hand} onSelect={vi.fn()} />);
+
+    for (const image of screen.getAllByRole("img")) fireEvent.load(image);
+    expect(screen.getByRole("group", { name: "Моя рука" }).textContent).toBe("");
+    expect(screen.getByRole("button", { name: "Мем 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Мем 2" })).toBeTruthy();
+    expect(screen.queryByAltText("Кот в очках")).toBeNull();
+  });
+
   it("does not select a card in read-only mode", () => {
     const onSelect = vi.fn();
     render(<MemeCarousel items={hand} readOnly onSelect={onSelect} />);

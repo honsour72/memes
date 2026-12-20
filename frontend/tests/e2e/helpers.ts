@@ -4,7 +4,7 @@ export type PlayerHandle = {
   name: string;
   context: BrowserContext;
   page: Page;
-  submittedMemeTitle?: string;
+  submittedImageSrc?: string;
 };
 
 export type CreatedRoom = {
@@ -96,8 +96,9 @@ export async function submitForNonLeaders(
   for (const [index, player] of eligible.entries()) {
     const hand = player.page.getByRole("group", { name: "Моя рука" });
     await expect(hand).toBeVisible();
-    player.submittedMemeTitle = (await hand.getByRole("button").first().getAttribute("aria-label"))!;
-    await hand.getByRole("button").first().click();
+    const card = hand.getByRole("button").first();
+    player.submittedImageSrc = await card.locator("img").evaluate((image) => image.src);
+    await card.click();
     await player.page.getByRole("button", { name: "Отправить мем" }).click();
 
     await expect(player.page.getByRole("button", { name: "Общий стол" })).toHaveAttribute("aria-pressed", "true");
@@ -115,8 +116,8 @@ export async function submitForNonLeaders(
 }
 
 export function submissionCard(page: Page, player: PlayerHandle) {
-  if (!player.submittedMemeTitle) throw new Error(`${player.name} has not submitted a meme`);
-  return page.getByRole("button").filter({ has: page.getByRole("img", { name: player.submittedMemeTitle, exact: true }) });
+  if (!player.submittedImageSrc) throw new Error(`${player.name} has not submitted a meme`);
+  return page.getByRole("button").filter({ has: page.locator(`img[src="${player.submittedImageSrc}"]`) });
 }
 
 export async function closeExtraContexts(players: PlayerHandle[], tableContext: BrowserContext): Promise<void> {

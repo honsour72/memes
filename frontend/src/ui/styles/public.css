@@ -351,13 +351,7 @@
   font-size: 14px;
   color: var(--fg-muted);
 }
-.invite-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.invite-buttons .ant-btn {
-  flex: 1 0 auto;
+.invite-share-controls .ant-btn {
   padding-inline: 10px;
   font-size: 14px;
 }
@@ -427,16 +421,26 @@
   .invite-share-controls {
     gap: 10px;
   }
-  .invite-buttons .ant-btn {
+  .lobby-invite .invite-block {
+    grid-template-columns: minmax(0, 1fr) clamp(112px, 34vw, 152px);
+    align-items: center;
+  }
+  .lobby-invite .invite-code-wrap {
+    grid-column: 1 / -1;
+  }
+  .lobby-invite .invite-qr {
+    padding: 0;
+  }
+  .invite-share-controls .ant-btn {
     font-size: 13px;
     padding-inline: 7px;
   }
 }
-@media (max-width: 366px) {
-  .invite-buttons .ant-btn-icon {
-    display: none;
+@media (max-width: 367px) {
+  .lobby-invite .invite-block {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .invite-buttons .ant-btn {
-    padding-inline: 4px;
+  .lobby-invite .invite-qr {
+    width: 144px;
   }
 }

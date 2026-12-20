@@ -46,7 +46,7 @@ const WinnerBanner = ({ data, onClose }: WinnerBannerProps) => (
     showIcon
     icon={<TrophyOutlined />}
     message={`Раунд ${data.roundIndex} — ${data.winnerNames.join(", ")}`}
-    description={data.situationText}
+    description={<span className="situation-text">{data.situationText}</span>}
     action={
       <Button type="text" onClick={onClose}>
         Закрыть

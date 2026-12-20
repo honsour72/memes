@@ -223,6 +223,11 @@
   animation: fadeInUp 280ms ease both;
 }
 
+.situation-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .round-header {
   padding: 8px 0;
   scroll-margin-top: 5rem;
@@ -296,8 +301,6 @@
 }
 
 .meme-carousel-card {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
   scroll-snap-align: center;
 }
@@ -328,15 +331,6 @@
 .meme-image-fallback.shared-table-image {
   display: flex;
   min-height: 0;
-}
-
-.meme-carousel-caption,
-.shared-table-caption {
-  display: block;
-  min-height: var(--control-height);
-  padding: 0.75rem 0.9rem;
-  font-size: 0.88rem;
-  font-weight: 700;
 }
 
 .shared-table {
@@ -432,7 +426,7 @@
 }
 
 .results-row {
-  padding: 0.6rem 0;
+  padding: 0.35rem 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -525,10 +519,15 @@
   opacity: 0.18;
 }
 
-.results-rest-list {
+.results-score-list {
   list-style: none;
   padding: 0;
   margin: 1rem 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.results-score-list .score-badge {
+  flex-shrink: 0;
 }
 
 .situation-rating-panel {
@@ -759,7 +758,7 @@
 
 .round-history-card header p {
   font-size: clamp(1.15rem, 2.5vw, 2rem);
-  line-height: 1.1;
+  line-height: 1.25;
 }
 
 .round-history-memes {

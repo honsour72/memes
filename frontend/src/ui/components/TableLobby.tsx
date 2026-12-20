@@ -36,7 +36,7 @@ export const TableLobby = ({ code, players, maxPlayers, inviteURL }: TableLobbyP
       </div>
 
       <Card variant="borderless" className="game-panel">
-        <InviteLink code={code} url={inviteURL} qrInitiallyVisible />
+        <InviteLink code={code} url={inviteURL} />
       </Card>
     </section>
   );

@@ -188,7 +188,9 @@ describe("PlayPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Моя рука" }));
     expect(screen.queryByRole("button", { name: "Отправить мем" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Мем 2" }).getAttribute("aria-disabled")).toBe("true");
+    const remaining = screen.getByRole("button", { name: "Мем 1" });
+    expect(remaining.getAttribute("aria-disabled")).toBe("true");
+    expect(remaining.querySelector("img")?.src).toContain("/static/meme-2.webp");
   });
 
   it("shows submissions live without author captions or premature decision controls", () => {
@@ -206,7 +208,7 @@ describe("PlayPage", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Общий стол" }));
 
-    expect(screen.getByRole("img", { name: "Мем Host" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Мем 1" })).toBeTruthy();
     expect(screen.queryByText("Host")).toBeNull();
     expect(screen.queryByRole("button", { name: "Проголосовать" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Выбрать победителя" })).toBeNull();
