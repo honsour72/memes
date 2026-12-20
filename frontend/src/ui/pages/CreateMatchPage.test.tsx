@@ -104,6 +104,25 @@ describe("CreateMatchPage", () => {
     expect(api.createMatch).not.toHaveBeenCalled();
   });
 
+  it("keeps explicitly restricted tags out of random selection", async () => {
+    const tag: admin.Tag = {
+      id: "ordinary", slug: "ordinary", label: "Обычные", appliesTo: "both",
+      isFilterable: true, isSafeDefault: false, requiresExplicitSelection: false, isActive: true,
+    };
+    vi.mocked(admin.listPublicTags).mockResolvedValue([
+      tag,
+      { ...tag, id: "restricted", slug: "nsfw", label: "NSFW", requiresExplicitSelection: true },
+    ]);
+    render(<MemoryRouter><CreateMatchPage /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText("Имя организатора"), { target: { value: "Alice" } });
+    fireEvent.click(screen.getByText("Дополнительные настройки"));
+    fireEvent.click(await screen.findByRole("button", { name: "Выбрать случайные теги" }));
+    fireEvent.click(screen.getByRole("button", { name: "Создать игру" }));
+    await waitFor(() => expect(api.createMatch).toHaveBeenCalledWith(expect.objectContaining({
+      allowedTagIds: ["ordinary"], memeTagIds: ["ordinary"], situationTagIds: ["ordinary"],
+    })));
+  });
+
   it("falls back to unfiltered situations on a fresh database without tags", async () => {
     vi.mocked(admin.listPublicTags).mockResolvedValue([]);
     render(

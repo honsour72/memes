@@ -1,3 +1,4 @@
+import { Empty, Progress } from "antd";
 import type {
   MatchStatePlayer,
   MatchStateRound,
@@ -29,14 +30,15 @@ export const SharedTable = ({
           <h2 id="shared-table-title">Общий стол</h2>
         </div>
         {round.status === "waiting_for_submissions" && (
-          <p className="shared-table-progress" aria-live="polite">
+          <div className="shared-table-progress" aria-live="polite">
             Мемы на столе: {round.submittedCount} из {round.playerCount}
-          </p>
+            <Progress size="small" percent={100 * round.submittedCount / Math.max(1, round.playerCount)} showInfo={false} />
+          </div>
         )}
       </div>
 
       {submissions.length === 0 ? (
-        <p className="empty-table-message">Первый мем скоро появится.</p>
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Первый мем скоро появится." />
       ) : (
         <div className="shared-table-grid">
           {submissions.map((submission, index) => {

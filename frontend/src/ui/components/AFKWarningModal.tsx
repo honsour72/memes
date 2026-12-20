@@ -1,3 +1,4 @@
+import { Button, Modal } from "antd";
 import React, { useEffect, useRef, useState } from "react";
 
 const IDLE_MS = 30 * 60 * 1000;
@@ -40,37 +41,19 @@ interface AFKWarningModalProps {
 }
 
 export const AFKWarningModal: React.FC<AFKWarningModalProps> = ({ show, onDismiss }) => {
-  if (!show) return null;
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="idle-warning-title"
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.85)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 9999,
-        padding: "1rem",
-      }}
-      onClick={onDismiss}
-    >
-      <div
-        className="card"
-        style={{ maxWidth: "400px" }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 id="idle-warning-title" className="card-title">Вы ещё здесь?</h3>
-        <p className="card-subtitle">
-          Давно не было активности. Подтвердите, что продолжаете играть.
-        </p>
-        <button type="button" className="btn" onClick={onDismiss}>
+    <Modal
+      open={show}
+      centered
+      title="Вы ещё здесь?"
+      onCancel={onDismiss}
+      footer={
+        <Button type="primary" onClick={onDismiss}>
           Я здесь
-        </button>
-      </div>
-    </div>
+        </Button>
+      }
+    >
+      Давно не было активности. Подтвердите, что продолжаете играть.
+    </Modal>
   );
 };

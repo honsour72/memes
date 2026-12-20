@@ -94,7 +94,6 @@ describe("LobbyPage", () => {
     localStorage.clear();
     sessionStorage.clear();
     vi.clearAllMocks();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     vi.mocked(api.startMatch).mockResolvedValue(baseState);
     vi.mocked(api.leaveMatch).mockResolvedValue(baseState);
     vi.mocked(api.kickPlayer).mockResolvedValue(baseState);
@@ -129,9 +128,11 @@ describe("LobbyPage", () => {
     expect(refresh).toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Убрать" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Убрать" })).at(-1)!);
     await waitFor(() => expect(api.kickPlayer).toHaveBeenCalledWith("ABCD", "host-token", "guest-2"));
 
     fireEvent.click(screen.getByRole("button", { name: "Выйти из игры" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Выйти из игры" })).at(-1)!);
     await waitFor(() => expect(api.leaveMatch).toHaveBeenCalledWith("ABCD", "host-token"));
   });
 

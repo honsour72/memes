@@ -1,8 +1,8 @@
+import { Alert, Button, Input, Segmented, Select } from "antd";
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { submitSuggestion } from "../../api/client";
 import { listPublicTags, type Tag } from "../../api/admin";
-import { ThemeToggleButton } from "../components/UtilityButtons";
+import { FormPage } from "../components/GamePanels";
 
 export const SuggestMemePage: React.FC = () => {
   const [kind, setKind] = useState<"meme" | "situation">("meme");
@@ -18,15 +18,18 @@ export const SuggestMemePage: React.FC = () => {
   const [done, setDone] = useState<string | null>(null);
 
   useEffect(() => {
-    listPublicTags({ appliesTo: kind })
-      .then(setTags)
-      .catch(() => setTags([]));
+    let current = true;
+    setTags([]);
     setTagIds([]);
+    listPublicTags({ appliesTo: kind })
+      .then((list) => {
+        if (current) setTags(list);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
   }, [kind]);
-
-  const toggleTag = (id: string) => {
-    setTagIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,7 +37,7 @@ export const SuggestMemePage: React.FC = () => {
     setDone(null);
     setBusy(true);
     try {
-      const res = await submitSuggestion({
+      await submitSuggestion({
         kind,
         title,
         imageUrl,
@@ -43,7 +46,7 @@ export const SuggestMemePage: React.FC = () => {
         language: language || undefined,
         tagIds,
       });
-      setDone(`Отправлено: ${res.suggestion.id}. Статус: ${res.suggestion.status}`);
+      setDone("Спасибо! Предложение отправлено на проверку.");
       setTitle("");
       setImageUrl("");
       setText("");
@@ -58,113 +61,77 @@ export const SuggestMemePage: React.FC = () => {
   };
 
   return (
-    <div className="app-shell animate-fade-in">
-      <main className="app-main">
-        <section className="card animate-fade-in-up animate-slow">
-          <header className="card-header">
-            <div>
-              <h2 className="card-title">Предложить</h2>
-            </div>
-            <div className="card-actions">
-              <Link to="/" className="btn-ghost">
-                ← На главную
-              </Link>
-              <ThemeToggleButton />
-            </div>
-          </header>
-
-          <form onSubmit={submit}>
-            <div className="field">
-              <label className="field-label">Тип</label>
-              <div className="pill-row">
-                <button type="button" className={`pill ${kind === "meme" ? "pill-active" : ""}`} onClick={() => setKind("meme")}>Мем</button>
-                <button type="button" className={`pill ${kind === "situation" ? "pill-active" : ""}`} onClick={() => setKind("situation")}>Ситуация</button>
-              </div>
-            </div>
-
-            <div className="row">
-              <div className="col">
-                <div className="field">
-                  <label className="field-label" htmlFor="suggestion-title">Название</label>
-                  <input id="suggestion-title" className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} required={kind === "meme"} disabled={kind === "situation"} />
-                </div>
-              </div>
-              <div className="col">
-                <div className="field">
-                  <label className="field-label" htmlFor="suggestion-language">Язык</label>
-                  <select id="suggestion-language" className="field-input" value={language} onChange={(e) => setLanguage(e.target.value)}>
-                    <option value="">любой</option>
-                    <option value="ru">русский</option>
-                    <option value="en">английский</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {kind === "meme" ? (
-              <div className="field">
-                <label className="field-label" htmlFor="suggestion-image-url">Ссылка на картинку</label>
-                <input
-                  id="suggestion-image-url"
-                  className="field-input"
-                  type="url"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="https://example.com/meme.jpg"
-                  required
-                />
-              </div>
-            ) : (
-              <div className="field">
-                <label className="field-label" htmlFor="suggestion-text">Текст ситуации</label>
-                <textarea
-                  id="suggestion-text"
-                  className="field-input admin-situation-textarea"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  rows={4}
-                  required
-                />
-              </div>
-            )}
-
-            <div className="field">
-              <label className="field-label" htmlFor="suggestion-notes">Комментарий</label>
-              <textarea
-                id="suggestion-notes"
-                className="field-input"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                rows={4}
-                placeholder={kind === "meme" ? "Почему этот мем нужен в игре" : "Комментарий для модератора"}
-              />
-            </div>
-
-            <div className="field">
-              <label className="field-label">Теги</label>
-              <div className="pill-row">
-                {tags.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={`pill ${tagIds.includes(t.id) ? "pill-active" : ""}`}
-                    onClick={() => toggleTag(t.id)}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {error && <p className="field-help form-error" role="alert">{error}</p>}
-            {done && <p className="field-help" role="status">{done}</p>}
-
-            <button type="submit" className="btn" disabled={busy}>
-              {busy ? "Отправляем..." : "Отправить"}
-            </button>
-          </form>
-        </section>
-      </main>
-    </div>
+    <FormPage title="Предложить">
+      <form className="game-form" onSubmit={submit}>
+        <Segmented
+          block
+          options={[
+            { label: "Мем", value: "meme" },
+            { label: "Ситуация", value: "situation" },
+          ]}
+          value={kind}
+          onChange={setKind}
+        />
+        {kind === "meme" ? (
+          <>
+            <label htmlFor="suggestion-title">Название</label>
+            <Input id="suggestion-title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+            <label htmlFor="suggestion-image-url">Ссылка на картинку</label>
+            <Input
+              id="suggestion-image-url"
+              type="url"
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              placeholder="https://example.com/meme.jpg"
+              required
+            />
+          </>
+        ) : (
+          <>
+            <label htmlFor="suggestion-text">Текст ситуации</label>
+            <Input.TextArea
+              id="suggestion-text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={4}
+              required
+            />
+          </>
+        )}
+        <label htmlFor="suggestion-language">Язык</label>
+        <Select
+          id="suggestion-language"
+          value={language}
+          onChange={setLanguage}
+          options={[
+            { value: "", label: "Любой" },
+            { value: "ru", label: "Русский" },
+            { value: "en", label: "Английский" },
+          ]}
+        />
+        <label htmlFor="suggestion-notes">Комментарий</label>
+        <Input.TextArea
+          id="suggestion-notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          rows={3}
+        />
+        <label htmlFor="suggestion-tags">Теги</label>
+        <Select
+          mode="multiple"
+          id="suggestion-tags"
+          value={tagIds}
+          onChange={setTagIds}
+          optionFilterProp="label"
+          placeholder="Выберите теги"
+          options={tags.map((t) => ({ label: t.label, value: t.id }))}
+        />
+        {error && <Alert showIcon type="error" message={error} />}
+        {done && <Alert showIcon type="success" message={done} />}
+        <Button type="primary" htmlType="submit" loading={busy} disabled={busy}>
+          Отправить
+        </Button>
+      </form>
+    </FormPage>
   );
 };

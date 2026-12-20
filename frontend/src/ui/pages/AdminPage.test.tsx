@@ -47,29 +47,8 @@ function renderPage(url = "/admin") {
 describe("AdminPage", () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
-    const computed = window.getComputedStyle.bind(window);
-    // jsdom does not implement scrollbar pseudo-elements used by Ant's portal.
-    vi.stubGlobal("getComputedStyle", (element: Element) => computed(element));
     vi.clearAllMocks();
     vi.stubGlobal("scrollTo", vi.fn());
-    vi.stubGlobal(
-      "matchMedia",
-      vi.fn(() => ({
-        matches: false,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      })),
-    );
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
     vi.mocked(admin.getAdminSession).mockResolvedValue(true);
     vi.mocked(admin.getAdminSummary).mockResolvedValue(summary);
     vi.mocked(admin.listAdminTags).mockResolvedValue([]);

@@ -1,4 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { Button, Drawer, Progress, Tag } from "antd";
+import { CloseOutlined } from "@ant-design/icons";
+import { ConfirmAction } from "./GamePanels";
 import type { MatchStatePlayer } from "../../api/types";
 
 export type GameDrawerProps = {
@@ -38,97 +41,82 @@ export const GameDrawer = ({
   onKickPlayer,
   busyPlayerId = null,
 }: GameDrawerProps) => {
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const isHost = viewerPlayerId === hostPlayerId;
-
-  useEffect(() => {
-    if (!open) return;
-    previousFocusRef.current = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      previousFocusRef.current?.focus();
-    };
-  }, [onClose, open]);
-
-  if (!open) return null;
-
   return (
-    <div
-      className="game-drawer-backdrop"
-      onMouseDown={(event) => {
-        if (event.currentTarget === event.target) onClose();
+    <Drawer
+      title="Игра и счёт"
+      width="min(100vw, 430px)"
+      open={open}
+      onClose={onClose}
+      closable={false}
+      afterOpenChange={(visible) => {
+        if (visible) closeRef.current?.focus();
       }}
-    >
-      <dialog open className="game-drawer" aria-labelledby="game-menu-title" aria-modal="true">
-        <div className="game-drawer-heading">
-          <div>
-            <p className="play-kicker">Комната</p>
-            <h2 id="game-menu-title">Игра</h2>
-          </div>
-          <button ref={closeButtonRef} type="button" className="btn-icon" onClick={onClose} aria-label="Закрыть меню">
-            ×
-          </button>
-        </div>
-
-        {typeof submittedCount === "number" && typeof playerCount === "number" && (
-          <p className="game-drawer-progress">Мемы на столе: {submittedCount} из {playerCount}</p>
-        )}
-
-        <ol className="game-score-list" aria-label="Счёт игроков">
-          {[...players]
-            .sort((left, right) => right.score - left.score || left.joinOrder - right.joinOrder)
-            .map((player) => (
-              <li key={player.id} className="game-score-row">
-                <span>
-                  <strong>{player.displayName}</strong>
-                  {player.id === viewerPlayerId && <span className="game-role-label">вы</span>}
-                  {player.id === hostPlayerId && <span className="game-role-label">организатор</span>}
-                  {player.id === leaderPlayerId && <span className="game-role-label">ведущий</span>}
-                </span>
-                <span className="score-badge">{player.score}</span>
-                {isHost && player.id !== viewerPlayerId && player.isActive && onKickPlayer && (
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    disabled={busyPlayerId === player.id}
-                    onClick={() => onKickPlayer(player)}
-                  >
-                    Убрать
-                  </button>
-                )}
-              </li>
-            ))}
-        </ol>
-
+      destroyOnHidden
+      extra={
+        <Button
+          ref={closeRef}
+          type="text"
+          aria-label="Закрыть меню"
+          icon={<CloseOutlined />}
+          onClick={onClose}
+        />
+      }
+      footer={
         <div className="game-drawer-actions">
           {canSkip && onSkip && (
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={skipping}
-              onClick={() => {
-                if (window.confirm(skipConfirmation)) onSkip();
-              }}
-            >
-              {skipping ? "Пропускаем…" : "Пропустить раунд"}
-            </button>
+            <ConfirmAction
+              label="Пропустить раунд"
+              title={skipConfirmation}
+              busy={skipping}
+              onConfirm={onSkip}
+            />
           )}
           {onLeave && (
-            <button type="button" className="btn-ghost" disabled={leaving} onClick={onLeave}>
-              {leaving ? "Выходим…" : "Выйти из игры"}
-            </button>
+            <ConfirmAction
+              label="Выйти из игры"
+              title="Точно выйти из игры?"
+              danger
+              busy={leaving}
+              onConfirm={onLeave}
+            />
           )}
         </div>
-      </dialog>
-    </div>
+      }
+    >
+      {typeof submittedCount === "number" && typeof playerCount === "number" && (
+        <div className="game-drawer-progress">
+          Мемы на столе: {submittedCount} из {playerCount}
+          <Progress percent={(100 * submittedCount) / Math.max(1, playerCount)} showInfo={false} />
+        </div>
+      )}
+      <ol className="game-score-list" aria-label="Счёт игроков">
+        {[...players]
+          .sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder)
+          .map((player) => (
+            <li key={player.id} className="game-score-row">
+              <div>
+                <strong>{player.displayName}</strong>
+                <div className="game-roles">
+                  {player.id === viewerPlayerId && <Tag bordered={false}>вы</Tag>}
+                  {player.id === hostPlayerId && <Tag bordered={false}>организатор</Tag>}
+                  {player.id === leaderPlayerId && <Tag bordered={false}>ведущий</Tag>}
+                </div>
+              </div>
+              {isHost && player.id !== viewerPlayerId && player.isActive && onKickPlayer && (
+                <ConfirmAction
+                  label="Убрать"
+                  title={`Убрать игрока ${player.displayName}?`}
+                  busy={busyPlayerId === player.id}
+                  danger
+                  onConfirm={() => onKickPlayer(player)}
+                />
+              )}
+              <span className="score-badge">{player.score}</span>
+            </li>
+          ))}
+      </ol>
+    </Drawer>
   );
 };

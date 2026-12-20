@@ -32,3 +32,23 @@ Object.defineProperty(window, "sessionStorage", {
   configurable: true,
   value: createMemoryStorage(),
 });
+
+// Browser APIs used for Ant Design breakpoints, overlays and text measurement.
+Object.defineProperty(window, "matchMedia", {
+  configurable: true,
+  value: (media: string) => ({
+    media,
+    matches: false,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+  }),
+});
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+const computedStyle = window.getComputedStyle.bind(window);
+window.getComputedStyle = (element) => computedStyle(element);

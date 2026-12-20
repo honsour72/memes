@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Alert, Button, Card, Rate } from "antd";
+import { StarFilled } from "@ant-design/icons";
+import { useParams } from "react-router-dom";
 import * as api from "../../api/client";
 import type { RoundHistoryItem } from "../../api/types";
 import { useMatchState } from "../../hooks/useMatchState";
 import { GameResults } from "../components/GameResults";
-import { ThemeToggleButton } from "../components/UtilityButtons";
+import { GameBar } from "../components/GameLayout";
+import { PageStatus } from "../components/GamePanels";
 
 export const ResultsPage = () => {
   const { code } = useParams<{ code: string }>();
@@ -17,7 +20,8 @@ export const ResultsPage = () => {
 
   useEffect(() => {
     if (!code) return;
-    api.getRoundHistory(code)
+    api
+      .getRoundHistory(code)
       .then((rounds) => {
         setRoundHistory(rounds);
         setHistoryError(null);
@@ -29,17 +33,8 @@ export const ResultsPage = () => {
   }, [code]);
 
   if (!code) return null;
-  if (loading && !state) {
-    return <main className="public-table-status"><p className="muted">Загрузка…</p></main>;
-  }
-  if (error || !state) {
-    return (
-      <main className="public-table-status">
-        <p className="form-error">{error || "Игра не найдена"}</p>
-        <Link to="/" className="btn-secondary">На главную</Link>
-      </main>
-    );
-  }
+  if (loading && !state) return <PageStatus />;
+  if (error || !state) return <PageStatus error={error || "Игра не найдена"} />;
 
   const rate = async (roundIndex: number, situationId: string, rating: number) => {
     if (!session) return;
@@ -62,49 +57,36 @@ export const ResultsPage = () => {
 
   return (
     <div className="results-page">
-      <header className="public-table-toolbar">
-        <Link to="/" className="brand-link" aria-label="Мемы — на главную">Мемы</Link>
-        <ThemeToggleButton />
-      </header>
+      <GameBar />
 
       <main className="results-page-main">
         <GameResults players={state.players} rounds={roundHistory} historyError={historyError} />
 
         {session && (
           <section className="situation-rating-section" aria-labelledby="rating-title">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setRatingsOpen((open) => !open)}
-              aria-expanded={ratingsOpen}
-            >
+            <Button onClick={() => setRatingsOpen((open) => !open)} aria-expanded={ratingsOpen}>
               Оценить ситуации
-            </button>
+            </Button>
 
             {ratingsOpen && (
-              <div className="situation-rating-panel">
+              <Card className="situation-rating-panel" variant="borderless">
                 <h2 id="rating-title">Оценка ситуаций</h2>
-                {ratingError && <p className="form-error" role="alert">{ratingError}</p>}
+                {ratingError && <Alert type="error" showIcon message={ratingError} />}
                 {roundHistory.length === 0 && <p className="muted">Пока нечего оценивать.</p>}
                 {roundHistory.map((round) => (
                   <div key={round.situationId} className="situation-rating-row">
                     <span>{round.situationText}</span>
-                    <div className="star-rating" aria-label={`Оценка ситуации ${round.roundIndex}`}>
-                      {[1, 2, 3, 4, 5].map((value) => (
-                        <button
-                          key={value}
-                          type="button"
-                          className={value <= (ratings[round.situationId] ?? 0) ? "star-rating-active" : ""}
-                          onClick={() => rate(round.roundIndex, round.situationId, value)}
-                          aria-label={`Оценить ситуацию ${round.roundIndex} на ${value}`}
-                        >
-                          ★
-                        </button>
-                      ))}
-                    </div>
+                    <Rate
+                      allowClear={false}
+                      value={ratings[round.situationId] ?? 0}
+                      character={({ index = 0 }) => (
+                        <StarFilled aria-label={`Оценить ситуацию ${round.roundIndex} на ${index + 1}`} />
+                      )}
+                      onChange={(value) => rate(round.roundIndex, round.situationId, value)}
+                    />
                   </div>
                 ))}
-              </div>
+              </Card>
             )}
           </section>
         )}

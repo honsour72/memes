@@ -1,3 +1,4 @@
+import { Card, Tag } from "antd";
 import type { MatchStatePlayer } from "../../api/types";
 import { InviteLink } from "./InviteLink";
 
@@ -28,13 +29,15 @@ export const TableLobby = ({ code, players, maxPlayers, inviteURL }: TableLobbyP
           </div>
           <ul className="table-player-list">
             {activePlayers.map((player) => (
-              <li key={player.id}>{player.displayName}</li>
+              <li key={player.id}><Tag bordered={false}>{player.displayName}</Tag></li>
             ))}
           </ul>
         </div>
       </div>
 
-      <InviteLink code={code} url={inviteURL} qrInitiallyVisible />
+      <Card variant="borderless" className="game-panel">
+        <InviteLink code={code} url={inviteURL} qrInitiallyVisible />
+      </Card>
     </section>
   );
 };

@@ -1,6 +1,7 @@
+import { Button, Input } from "antd";
 import React, { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
-import { ThemeToggleButton } from "../components/UtilityButtons";
+import { useNavigate } from "react-router-dom";
+import { FormPage } from "../components/GamePanels";
 
 export const JoinByCodePage: React.FC = () => {
   const navigate = useNavigate();
@@ -13,41 +14,23 @@ export const JoinByCodePage: React.FC = () => {
   };
 
   return (
-    <div className="app-shell">
-      <main className="app-main">
-        <section className="card">
-          <header className="card-header">
-            <div>
-              <h2 className="card-title">Войти по коду</h2>
-              <p className="card-subtitle">Введите код из приглашения.</p>
-            </div>
-            <div className="card-actions">
-              <Link to="/" className="btn-ghost">← На главную</Link>
-              <ThemeToggleButton />
-            </div>
-          </header>
-          <form onSubmit={handleSubmit}>
-            <div className="field">
-              <label className="field-label" htmlFor="join-code">Код комнаты</label>
-              <input
-                id="join-code"
-                type="text"
-                className="field-input"
-                placeholder="Например, ABC12XYZ"
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                maxLength={12}
-                autoCapitalize="characters"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-            <button type="submit" className="btn" disabled={!code.trim()}>
-              Войти
-            </button>
-          </form>
-        </section>
-      </main>
-    </div>
+    <FormPage title="Войти по коду">
+      <form className="game-form" onSubmit={handleSubmit}>
+        <label htmlFor="join-code">Код комнаты</label>
+        <Input
+          id="join-code"
+          placeholder="Например, ABCD2345"
+          value={code}
+          onChange={(event) => setCode(event.target.value.toUpperCase())}
+          maxLength={12}
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <Button type="primary" htmlType="submit" disabled={!code.trim()}>
+          Войти
+        </Button>
+      </form>
+    </FormPage>
   );
 };

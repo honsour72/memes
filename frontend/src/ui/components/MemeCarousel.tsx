@@ -1,3 +1,4 @@
+import { Empty } from "antd";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { MatchStateMeme } from "../../api/types";
 import { MemeImage } from "./MemeImage";
@@ -51,7 +52,7 @@ export const MemeCarousel = ({
   };
 
   if (items.length === 0) {
-    return <p className="empty-table-message">В руке пока нет мемов.</p>;
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="В руке пока нет мемов." />;
   }
 
   return (

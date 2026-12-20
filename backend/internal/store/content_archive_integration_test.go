@@ -207,6 +207,53 @@ func seedRoundForArchiveTest(t *testing.T, db *sql.DB, code string) (matchID, le
 	return matchID, leaderID, playerID, roundID
 }
 
+func TestHiddenMemesStayOutOfDealsAndRefills(t *testing.T) {
+	db := openStoreIntegrationDB(t, "hidden_meme_deal_test")
+	ctx := context.Background()
+	st := New(db)
+	matchID, _, _, _ := seedRoundForArchiveTest(t, db, "HIDE01")
+	// Deliberately request more cards than are available. An unfiltered
+	// query would have to return the hidden row, regardless of random order.
+	if _, err := db.Exec(`
+		INSERT INTO memes (title, image_url, is_active)
+		VALUES ('hidden', '/hidden', FALSE), ('held', '/held', TRUE)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	checkHands := func(want string) {
+		t.Helper()
+		var got string
+		if err := db.QueryRow(`
+			SELECT COALESCE(string_agg(m.title, ',' ORDER BY m.title), '')
+			FROM players p JOIN memes m ON m.id = ANY(p.current_hand_meme_ids)
+			WHERE p.match_id = $1
+		`, matchID).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("cards in hands = %q, want %q", got, want)
+		}
+	}
+	if err := st.DealHandsForMatch(ctx, matchID, 6); err != nil {
+		t.Fatal(err)
+	}
+	checkHands("held")
+	if _, err := db.Exec(`
+		UPDATE memes SET is_active = FALSE WHERE title = 'held';
+		INSERT INTO memes (title, image_url, is_active) VALUES ('new', '/new', TRUE)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddRandomMemeToActivePlayerHands(ctx, matchID); err != nil {
+		t.Fatal(err)
+	}
+	checkHands("held,new")
+	if err := st.DealHandsForMatch(ctx, matchID, 6); err != nil {
+		t.Fatal(err)
+	}
+	checkHands("new")
+}
+
 func TestAdminPublishesAndHidesTaggedMeme(t *testing.T) {
 	db := openStoreIntegrationDB(t, "publish_meme_test")
 	var id string

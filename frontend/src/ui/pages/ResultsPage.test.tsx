@@ -92,7 +92,7 @@ describe("ResultsPage", () => {
     renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Оценить ситуации" }));
-    const stars = await screen.findAllByRole("button", { name: /оценить ситуацию 1 на/i });
+    const stars = await screen.findAllByRole("radio", { name: /оценить ситуацию 1 на/i });
     fireEvent.click(stars[4]);
 
     await waitFor(() => expect(api.rateSituation).toHaveBeenCalledWith(

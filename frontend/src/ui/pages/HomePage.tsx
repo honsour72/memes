@@ -1,14 +1,12 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ThemeToggleButton } from "../components/UtilityButtons";
+import { ActionLink, GameBar } from "../components/GameLayout";
+import { ArrowRightOutlined } from "@ant-design/icons";
 
 export const HomePage: React.FC = () => {
   return (
     <div className="app-shell home-page animate-fade-in">
-      <header className="home-topbar">
-        <Link className="home-wordmark" to="/" aria-label="Мемы — на главную">Мемы</Link>
-        <ThemeToggleButton />
-      </header>
+      <GameBar />
 
       <main className="home-main animate-fade-in-up animate-slow">
         <section className="home-hero">
@@ -18,8 +16,10 @@ export const HomePage: React.FC = () => {
             Соберите друзей, отвечайте мемами на ситуации и выбирайте самое смешное.
           </p>
           <div className="home-actions">
-            <Link className="btn home-primary-action" to="/create">Создать игру</Link>
-            <Link className="btn-secondary home-secondary-action" to="/join">Войти по коду</Link>
+            <ActionLink type="primary" icon={<ArrowRightOutlined aria-hidden="true" />} to="/create">
+              Создать игру
+            </ActionLink>
+            <ActionLink to="/join">Войти по коду</ActionLink>
           </div>
         </section>
       </main>
@@ -27,7 +27,9 @@ export const HomePage: React.FC = () => {
       <footer className="home-footer">
         <Link to="/rules">Правила</Link>
         <Link to="/suggest">Предложить мем</Link>
-        <a href="https://t.me/rogozen" target="_blank" rel="noreferrer">Связаться с автором</a>
+        <a href="https://t.me/rogozen" target="_blank" rel="noreferrer">
+          Связаться с автором
+        </a>
       </footer>
     </div>
   );

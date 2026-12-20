@@ -104,6 +104,7 @@ test.describe("multiplayer game", () => {
             await expect(scoreList.getByRole("listitem").filter({ hasText: player.name })).toContainText(String(scores.get(player.name)));
           }
           await observer.page.getByRole("button", { name: "Закрыть меню" }).click();
+          await expect(observer.page.getByRole("dialog")).toBeHidden();
         }
       }
 

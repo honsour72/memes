@@ -22,7 +22,7 @@ describe("TableLobby", () => {
     expect(screen.getByText("2 из 4 игроков")).toBeTruthy();
     expect(screen.getByText("Alice")).toBeTruthy();
     expect(screen.getByText("Bob")).toBeTruthy();
-    expect(container.querySelector("svg")?.getAttribute("width")).toBe("200");
+    expect(container.querySelector(".invite-qr svg")?.getAttribute("width")).toBe("200");
     expect(screen.queryByRole("button", { name: /начать игру/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /убрать/i })).toBeNull();
   });

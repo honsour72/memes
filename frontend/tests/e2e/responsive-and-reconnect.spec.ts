@@ -20,6 +20,32 @@ test("theme persists per device", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
+test("the start button follows the entire roster even when the QR code is open", async ({ page, request }) => {
+  const created = page.waitForResponse(r => r.url().endsWith("/api/v1/matches") && r.status() === 201);
+  const { code } = await createRoom(page, "vote_only", { playerCount: 5, situationCount: 6 });
+  const url = (await created).url() + "/" + code + "/join";
+  for (const displayName of ["Маша", "Никита", "Лена", "Саша".repeat(10)]) {
+    expect((await request.post(url, { data: { displayName } })).ok()).toBe(true);
+  }
+  const start = page.getByRole("button", { name: "Начать игру" });
+  await expect(start).toBeEnabled();
+  const last = page.getByRole("listitem").filter({ hasText: "Саша" });
+  await expect(last.getByRole("button", { name: "Убрать" })).toBeVisible();
+  for (const [width, height] of [[1440, 1000], [768, 900], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    for (const qr of [false, true]) {
+      if (qr) await page.getByRole("button", { name: "Показать QR" }).click();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expectNoDocumentOverflow(page);
+      const row = await last.boundingBox();
+      expect((await start.boundingBox())!.y).toBeGreaterThanOrEqual(row!.y + row!.height);
+      await last.getByRole("button", { name: "Убрать" }).click({ trial: true });
+      await start.click({ trial: true });
+      if (qr) await page.getByRole("button", { name: "Скрыть QR" }).click();
+    }
+  }
+});
+
 test("responsive public pages do not overflow the document", async ({ browser, page, baseURL }) => {
   const room = await createRoom(page, "leader_only");
   const table = await openPublicTable(browser, baseURL!, room.code, devices["Desktop Chrome"]);
@@ -36,7 +62,8 @@ test("responsive public pages do not overflow the document", async ({ browser, p
           await expect(page.getByRole("spinbutton", { name: "Мемов на руке", exact: true })).toBeVisible();
           await expect(page.getByRole("spinbutton", { name: "Количество ситуаций", exact: true })).toBeVisible();
           await page.getByText("Дополнительные настройки", { exact: true }).click();
-          await expect(page.getByLabel("Время на раунд")).toHaveValue("60");
+          await expect(page.getByLabel("Время на раунд")).toBeVisible();
+          await expect(page.getByText("60 секунд", { exact: true })).toBeVisible();
           await expectNoDocumentOverflow(page);
         }
         if (path.endsWith("/lobby")) {

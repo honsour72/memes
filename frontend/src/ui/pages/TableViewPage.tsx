@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Card, List } from "antd";
+import { useParams } from "react-router-dom";
 import * as api from "../../api/client";
 import { getPublicOrigin } from "../../api/client";
 import type { RoundHistoryItem } from "../../api/types";
@@ -9,7 +10,8 @@ import { GameResults } from "../components/GameResults";
 import { RoundHeader } from "../components/RoundHeader";
 import { SharedTable } from "../components/SharedTable";
 import { TableLobby } from "../components/TableLobby";
-import { ThemeToggleButton } from "../components/UtilityButtons";
+import { GameBar } from "../components/GameLayout";
+import { PageStatus } from "../components/GamePanels";
 
 export const TableViewPage = () => {
   const { code } = useParams<{ code: string }>();
@@ -22,7 +24,8 @@ export const TableViewPage = () => {
 
   useEffect(() => {
     if (!code || state?.match.status !== "completed") return;
-    api.getRoundHistory(code)
+    api
+      .getRoundHistory(code)
       .then((rounds) => {
         setRoundHistory(rounds);
         setHistoryError(null);
@@ -34,30 +37,15 @@ export const TableViewPage = () => {
   }, [code, state?.match.status]);
 
   if (!code) return null;
-  if (loading && !state) {
-    return <main className="public-table-status"><p className="muted">Загрузка…</p></main>;
-  }
-  if (error || !state) {
-    return (
-      <main className="public-table-status">
-        <p className="form-error">{error || "Комната не найдена"}</p>
-        <Link to="/" className="btn-secondary">На главную</Link>
-      </main>
-    );
-  }
+  if (loading && !state) return <PageStatus />;
+  if (error || !state) return <PageStatus error={error || "Комната не найдена"} />;
 
   const { match, players, currentRound } = state;
 
   return (
     <div className="public-table-page">
       <ConnectionIndicator status={connectionStatus} />
-      <header className="public-table-toolbar">
-        <Link to="/" className="brand-link" aria-label="Мемы — на главную">Мемы</Link>
-        <div>
-          {match.status === "in_progress" && <span className="public-table-code">{code}</span>}
-          <ThemeToggleButton />
-        </div>
-      </header>
+      <GameBar>{match.status === "in_progress" && <span className="public-table-code">{code}</span>}</GameBar>
 
       <main className="public-table-main">
         {match.status === "waiting_for_players" && (
@@ -81,16 +69,18 @@ export const TableViewPage = () => {
             <div className="public-table-layout">
               <SharedTable round={currentRound} players={players} />
               <aside className="public-scoreboard" aria-label="Счёт игроков">
-                <p className="play-kicker">Счёт</p>
-                <ol>
-                  {[...players]
-                    .sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder)
-                    .map((player) => (
-                      <li key={player.id}>
-                        <span>{player.displayName}: {player.score}</span>
-                      </li>
-                    ))}
-                </ol>
+                <Card title="Счёт" variant="borderless">
+                  <List
+                    rowKey="id"
+                    split={false}
+                    dataSource={[...players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder)}
+                    renderItem={(player) => (
+                      <List.Item>
+                        {player.displayName}: {player.score}
+                      </List.Item>
+                    )}
+                  />
+                </Card>
               </aside>
             </div>
           </div>

@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Alert, Button, Tag } from "antd";
+import { TrophyOutlined, OrderedListOutlined } from "@ant-design/icons";
+import { PageStatus } from "../components/GamePanels";
+import { useNavigate, useParams } from "react-router-dom";
 import * as api from "../../api/client";
 import type { MatchState, MatchStateLastRound, MatchStateRound } from "../../api/types";
 import { clearStoredPlayerSession } from "../../auth/playerSession";
@@ -21,9 +24,7 @@ type ViewState = {
 };
 
 export function defaultPlayView(round: MatchStateRound, playerId: string | null): PlayView {
-  return round.leaderPlayerId === playerId
-    || round.hasSubmitted
-    || round.status === "waiting_for_decision"
+  return round.leaderPlayerId === playerId || round.hasSubmitted || round.status === "waiting_for_decision"
     ? "table"
     : "hand";
 }
@@ -38,28 +39,29 @@ type WinnerBannerProps = {
 };
 
 const WinnerBanner = ({ data, onClose }: WinnerBannerProps) => (
-  <div className="winner-banner" role="status">
-    <div>
-      <strong>Раунд {data.roundIndex}: {data.winnerNames.join(", ")}</strong>
-      <span>{data.situationText}</span>
-    </div>
-    <button type="button" className="btn-ghost" onClick={onClose}>Закрыть</button>
-  </div>
+  <Alert
+    className="winner-banner"
+    role="status"
+    type="success"
+    showIcon
+    icon={<TrophyOutlined />}
+    message={`Раунд ${data.roundIndex} — ${data.winnerNames.join(", ")}`}
+    description={data.situationText}
+    action={
+      <Button type="text" onClick={onClose}>
+        Закрыть
+      </Button>
+    }
+  />
 );
 
 export const PlayPage: React.FC = () => {
   const { code } = useParams<{ code: string }>();
   const navigate = useNavigate();
-  const {
-    state,
-    loading,
-    error,
-    refresh,
-    session,
-    playerId,
-    unauthorized,
-    connectionStatus,
-  } = useMatchState(code, { useWs: true });
+  const { state, loading, error, refresh, session, playerId, unauthorized, connectionStatus } = useMatchState(
+    code,
+    { useWs: true },
+  );
 
   const [viewState, setViewState] = useState<ViewState>({ roundId: null, view: "table" });
   const [selectedMemeId, setSelectedMemeId] = useState<string | null>(null);
@@ -78,9 +80,8 @@ export const PlayPage: React.FC = () => {
   const round = state?.currentRound ?? null;
   const isLeader = round?.leaderPlayerId === playerId;
   const isHost = state?.match.hostPlayerId === playerId;
-  const currentView = round && viewState.roundId !== round.id
-    ? defaultPlayView(round, playerId)
-    : viewState.view;
+  const currentView =
+    round && viewState.roundId !== round.id ? defaultPlayView(round, playerId) : viewState.view;
 
   const chooseView = (view: PlayView) => {
     setViewState({ roundId: round?.id ?? null, view });
@@ -118,11 +119,11 @@ export const PlayPage: React.FC = () => {
     const roundIndex = round?.roundIndex ?? 0;
     const lastRound = state?.lastRound;
     if (
-      roundIndex > previousRoundIndexRef.current
-      && lastRound
-      && !lastRound.isSkipped
-      && lastRound.roundIndex === roundIndex - 1
-      && lastRound.winnerNames.length > 0
+      roundIndex > previousRoundIndexRef.current &&
+      lastRound &&
+      !lastRound.isSkipped &&
+      lastRound.roundIndex === roundIndex - 1 &&
+      lastRound.winnerNames.length > 0
     ) {
       setWinnerBanner(lastRound);
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
@@ -131,9 +132,12 @@ export const PlayPage: React.FC = () => {
     previousRoundIndexRef.current = roundIndex;
   }, [round?.roundIndex, state?.lastRound]);
 
-  useEffect(() => () => {
-    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    },
+    [],
+  );
 
   const handleSubmit = async () => {
     if (!code || !session || !round || !selectedMemeId) return;
@@ -173,14 +177,11 @@ export const PlayPage: React.FC = () => {
     } catch (decisionError: unknown) {
       const actual = await refresh();
       const sameRound = actual?.currentRound?.id === round.id;
-      const stillAllowed = wasVote
-        ? actual?.currentRound?.canVote
-        : actual?.currentRound?.canLeaderPick;
+      const stillAllowed = wasVote ? actual?.currentRound?.canVote : actual?.currentRound?.canLeaderPick;
       if (sameRound && stillAllowed) {
-        setErr(actionError(
-          decisionError,
-          wasVote ? "Не удалось проголосовать" : "Не удалось выбрать победителя",
-        ));
+        setErr(
+          actionError(decisionError, wasVote ? "Не удалось проголосовать" : "Не удалось выбрать победителя"),
+        );
       } else {
         setSelectedSubmissionId(null);
       }
@@ -210,7 +211,7 @@ export const PlayPage: React.FC = () => {
   };
 
   const handleLeave = async () => {
-    if (!code || !session || !window.confirm("Точно выйти из игры?")) return;
+    if (!code || !session) return;
     setErr(null);
     setLeaving(true);
     try {
@@ -231,8 +232,8 @@ export const PlayPage: React.FC = () => {
     }
   };
 
-  const handleKick = async (targetPlayerId: string, displayName: string) => {
-    if (!code || !session || !window.confirm(`Убрать игрока ${displayName}?`)) return;
+  const handleKick = async (targetPlayerId: string) => {
+    if (!code || !session) return;
     setErr(null);
     setBusyPlayerId(targetPlayerId);
     try {
@@ -250,23 +251,7 @@ export const PlayPage: React.FC = () => {
   };
 
   if (!code) return null;
-  if (loading && !state) {
-    return (
-      <div className="app-shell">
-        <main className="app-main"><p className="muted">Загрузка…</p></main>
-      </div>
-    );
-  }
-  if (error && !state) {
-    return (
-      <div className="app-shell">
-        <main className="app-main">
-          <p className="form-error">{error}</p>
-          <Link to="/" className="btn-secondary">На главную</Link>
-        </main>
-      </div>
-    );
-  }
+  if (!state && (loading || error)) return <PageStatus error={error} />;
   if (state && (!session || unauthorized)) {
     return (
       <div className="app-shell play-shell">
@@ -277,17 +262,9 @@ export const PlayPage: React.FC = () => {
       </div>
     );
   }
-  if (!state || !round) {
-    return (
-      <div className="app-shell">
-        <main className="app-main"><p className="muted">Готовим раунд…</p></main>
-      </div>
-    );
-  }
+  if (!state || !round) return <PageStatus text="Готовим раунд…" />;
 
-  const canSubmit = round.status === "waiting_for_submissions"
-    && !isLeader
-    && !round.hasSubmitted;
+  const canSubmit = round.status === "waiting_for_submissions" && !isLeader && !round.hasSubmitted;
   const canVote = round.status === "waiting_for_decision" && round.canVote;
   const canLeaderPick = round.status === "waiting_for_decision" && round.canLeaderPick;
   const canChooseSubmission = canVote || canLeaderPick;
@@ -296,19 +273,18 @@ export const PlayPage: React.FC = () => {
   return (
     <div className="app-shell play-shell">
       <ConnectionIndicator status={connectionStatus} />
-      {winnerBanner && <WinnerBanner data={winnerBanner} onClose={() => setWinnerBanner(null)} />}
       <AFKWarningModal show={afkShow} onDismiss={afkDismiss} />
 
       <header className="play-gamebar">
         <div className="play-gamebar-player">
           <span>{me?.displayName ?? "Игрок"}</span>
-          {isLeader && <span className="play-role">ведущий</span>}
+          {isLeader && <Tag bordered={false}>ведущий</Tag>}
         </div>
         <div className="play-gamebar-actions">
           <ThemeToggleButton />
-          <button type="button" className="btn-secondary" onClick={() => setDrawerOpen(true)}>
+          <Button icon={<OrderedListOutlined aria-hidden="true" />} onClick={() => setDrawerOpen(true)}>
             Игра и счёт
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -322,28 +298,28 @@ export const PlayPage: React.FC = () => {
           serverTime={state.serverTime}
         />
 
+        {winnerBanner && <WinnerBanner data={winnerBanner} onClose={() => setWinnerBanner(null)} />}
+
         {!isLeader && (
           <nav className="play-view-switch" aria-label="Раздел игры">
-            <button
-              type="button"
-              className={currentView === "hand" ? "play-view-active" : ""}
+            <Button
+              type={currentView === "hand" ? "primary" : "text"}
               aria-pressed={currentView === "hand"}
               onClick={() => chooseView("hand")}
             >
               Моя рука
-            </button>
-            <button
-              type="button"
-              className={currentView === "table" ? "play-view-active" : ""}
+            </Button>
+            <Button
+              type={currentView === "table" ? "primary" : "text"}
               aria-pressed={currentView === "table"}
               onClick={() => chooseView("table")}
             >
               Общий стол
-            </button>
+            </Button>
           </nav>
         )}
 
-        {err && <p className="form-error play-action-error" role="alert">{err}</p>}
+        {err && <Alert showIcon type="error" message={err} />}
 
         {currentView === "hand" && !isLeader ? (
           <section className="private-hand" aria-labelledby="private-hand-title">
@@ -358,53 +334,61 @@ export const PlayPage: React.FC = () => {
               items={state.myHand ?? []}
               selectedId={selectedMemeId}
               readOnly={round.hasSubmitted}
-              onSelect={(id) => setSelectedMemeId((selected) => selected === id ? null : id)}
+              onSelect={(id) => setSelectedMemeId((selected) => (selected === id ? null : id))}
             />
             {canSubmit && (
-              <button
-                type="button"
-                className="btn sticky-primary play-submit-action"
+              <Button
+                type="primary"
+                className="play-submit-action"
                 disabled={!selectedMemeId || submitting}
                 onClick={handleSubmit}
               >
                 {submitting ? "Отправляем…" : "Отправить мем"}
-              </button>
+              </Button>
             )}
           </section>
         ) : (
           <section className="table-view-panel">
             {isLeader && round.status === "waiting_for_submissions" && (
-              <p className="play-context-note">Вы ведущий этого раунда. Мемы появляются на столе сразу.</p>
+              <Alert type="info" message="Вы ведущий этого раунда. Мемы появляются на столе сразу." />
             )}
             {!isLeader && round.hasSubmitted && round.status === "waiting_for_submissions" && (
-              <p className="play-context-note">Ваш мем на столе. Ждём остальных игроков.</p>
+              <Alert type="success" message="Ваш мем на столе. Ждём остальных игроков." />
             )}
             <SharedTable
               round={round}
               players={state.players}
               selectedSubmissionId={selectedSubmissionId}
-              onSelectSubmission={canChooseSubmission
-                ? (id) => setSelectedSubmissionId((selected) => selected === id ? null : id)
-                : undefined}
+              onSelectSubmission={
+                canChooseSubmission
+                  ? (id) => setSelectedSubmissionId((selected) => (selected === id ? null : id))
+                  : undefined
+              }
               isSubmissionDisabled={(submission) => canVote && submission.playerId === playerId}
             />
             {selectedSubmissionId && canChooseSubmission && (
-              <button
-                type="button"
-                className="btn sticky-primary play-decision-action"
+              <Button
+                type="primary"
+                className="play-decision-action"
                 disabled={picking}
                 onClick={handleDecision}
               >
                 {picking
-                  ? (canVote ? "Голосуем…" : "Выбираем…")
-                  : (canVote ? "Проголосовать" : "Выбрать победителя")}
-              </button>
+                  ? canVote
+                    ? "Голосуем…"
+                    : "Выбираем…"
+                  : canVote
+                    ? "Проголосовать"
+                    : "Выбрать победителя"}
+              </Button>
             )}
             {round.status === "waiting_for_decision" && !canChooseSubmission && (
               <p className="play-context-note">
-                {state.match.winnerMode === "vote_only"
-                  ? "Голос учтён. Ждём остальных."
-                  : "Ждём выбор ведущего."}
+                {isLeader && state.match.winnerMode === "vote_only"
+                  ? "Идёт голосование участников."
+                  : state.match.winnerMode === "vote_only"
+                    ? "Голос учтён. Ждём остальных."
+                    : "Ждём выбор ведущего."}
               </p>
             )}
           </section>
@@ -425,9 +409,7 @@ export const PlayPage: React.FC = () => {
         canSkip={Boolean(isHost)}
         onSkip={handleSkip}
         skipping={skipping}
-        onKickPlayer={isHost
-          ? (player) => handleKick(player.id, player.displayName)
-          : undefined}
+        onKickPlayer={isHost ? (player) => handleKick(player.id) : undefined}
         busyPlayerId={busyPlayerId}
       />
     </div>

@@ -29,9 +29,9 @@ describe("InviteLink", () => {
   it("toggles a 200 pixel QR code", () => {
     const { container } = render(<InviteLink code="ABCD" url="https://memes.example/match/ABCD" />);
 
-    expect(container.querySelector("svg")).toBeNull();
+    expect(container.querySelector(".invite-qr svg")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Показать QR" }));
-    expect(container.querySelector("svg")?.getAttribute("width")).toBe("200");
+    expect(container.querySelector(".invite-qr svg")?.getAttribute("width")).toBe("200");
     expect(screen.getByRole("button", { name: "Скрыть QR" })).toBeTruthy();
   });
 

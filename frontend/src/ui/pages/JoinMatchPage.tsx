@@ -1,5 +1,6 @@
+import { Alert, Button, Input } from "antd";
 import React, { useEffect, useState } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import * as api from "../../api/client";
 import {
   canPersistPlayerSession,
@@ -7,7 +8,7 @@ import {
   getStoredPlayerSession,
   setStoredPlayerSession,
 } from "../../auth/playerSession";
-import { ThemeToggleButton } from "../components/UtilityButtons";
+import { FormPage } from "../components/GamePanels";
 
 export const JoinMatchPage: React.FC = () => {
   const { code } = useParams<{ code: string }>();
@@ -19,18 +20,18 @@ export const JoinMatchPage: React.FC = () => {
   const [joinedAs, setJoinedAs] = useState<string | null>(null);
 
   useEffect(() => {
-	const storedSession = code ? getStoredPlayerSession(code) : null;
-	if (!code || !storedSession) {
+    const storedSession = code ? getStoredPlayerSession(code) : null;
+    if (!code || !storedSession) {
       setRestoring(false);
       return;
     }
 
     api
-	  .getMatchState(code, storedSession.token)
+      .getMatchState(code, storedSession.token)
       .then((state) => {
-		const me = state.players.find((player) => player.id === storedSession.playerId);
+        const me = state.players.find((player) => player.id === storedSession.playerId);
         if (!me || !me.isActive) {
-		  clearStoredPlayerSession(code);
+          clearStoredPlayerSession(code);
           setRestoring(false);
           return;
         }
@@ -44,12 +45,15 @@ export const JoinMatchPage: React.FC = () => {
         }
         navigate(`/match/${code}/results`, { replace: true });
       })
-	  .catch((requestError) => {
-		if (requestError instanceof api.ApiError && (requestError.status === 401 || requestError.status === 403)) {
-		  clearStoredPlayerSession(code);
-		}
-		setRestoring(false);
-	  });
+      .catch((requestError) => {
+        if (
+          requestError instanceof api.ApiError &&
+          (requestError.status === 401 || requestError.status === 403)
+        ) {
+          clearStoredPlayerSession(code);
+        }
+        setRestoring(false);
+      });
   }, [code, navigate]);
 
   const handleJoin = async (e: React.FormEvent) => {
@@ -61,9 +65,9 @@ export const JoinMatchPage: React.FC = () => {
 
     try {
       const data = await api.joinMatch(code, name || "Игрок");
-	  setStoredPlayerSession(code, { playerId: data.player.id, token: data.playerToken });
+      setStoredPlayerSession(code, { playerId: data.player.id, token: data.playerToken });
       setJoinedAs(data.player.displayName);
-	  navigate(`/match/${code}/lobby`, { replace: true });
+      navigate(`/match/${code}/lobby`, { replace: true });
     } catch (err: any) {
       setError(err?.message ?? "Не удалось войти в игру");
     } finally {
@@ -72,64 +76,38 @@ export const JoinMatchPage: React.FC = () => {
   };
 
   return (
-    <div className="app-shell">
-      <main className="app-main">
-        <section className="card">
-          <header className="card-header">
-            <div>
-              <h2 className="card-title">Войти в игру</h2>
-              <p className="card-subtitle">
-                Код игры: <strong>{code}</strong>
-              </p>
-            </div>
-            <div className="card-actions">
-              <Link to="/" className="btn-ghost">
-                ← На главную
-              </Link>
-              <ThemeToggleButton />
-            </div>
-          </header>
-
-          {restoring ? (
-            <p className="field-help">Возвращаем вас в текущую игру…</p>
-          ) : (
-            <form onSubmit={handleJoin}>
-              <div className="field">
-				<label className="field-label" htmlFor="join-display-name">Имя в игре</label>
-                <input
-				  id="join-display-name"
-                  type="text"
-                  className="field-input"
-                  placeholder="Как вас будут видеть остальные"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-                {!canPersistPlayerSession() && (
-                  <p className="field-help" style={{ color: "#f59e0b" }}>
-                    Браузер не даёт запомнить вашу сессию. Если закрыть вкладку, в игру придётся входить заново.
-                  </p>
-                )}
-              </div>
-
-              <button type="submit" className="btn" disabled={joining}>
-                {joining ? "Входим..." : "Войти"}
-              </button>
-            </form>
-          )}
-
-          {error && (
-            <p className="field-help" style={{ color: "#f97373", marginTop: "0.75rem" }}>
-              {error}
-            </p>
-          )}
-
-          {joinedAs && (
-            <p className="field-help" style={{ marginTop: "0.75rem" }}>
-              Вы вошли как <strong>{joinedAs}</strong>. Переходим в лобби…
-            </p>
-          )}
-        </section>
-      </main>
-    </div>
+    <FormPage title="Войти в игру">
+      <form className="game-form" onSubmit={handleJoin}>
+        <div>
+          Комната <strong>{code}</strong>
+        </div>
+        {restoring ? (
+          <span role="status">Возвращаем вас в текущую игру…</span>
+        ) : (
+          <>
+            <label htmlFor="join-display-name">Имя в игре</label>
+            <Input
+              id="join-display-name"
+              placeholder="Как вас будут видеть остальные"
+              value={name}
+              autoComplete="nickname"
+              maxLength={50}
+              onChange={(event) => setName(event.target.value)}
+            />
+            {!canPersistPlayerSession() && (
+              <Alert
+                type="warning"
+                message="Браузер не сохраняет сессию. Не закрывайте вкладку во время игры."
+              />
+            )}
+            <Button type="primary" htmlType="submit" loading={joining} disabled={joining}>
+              Войти
+            </Button>
+          </>
+        )}
+        {error && <Alert showIcon type="error" message={error} />}
+        {joinedAs && <span role="status">Вы вошли как {joinedAs}. Переходим в лобби…</span>}
+      </form>
+    </FormPage>
   );
 };

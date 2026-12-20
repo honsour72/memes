@@ -73,7 +73,9 @@ export async function openPublicTable(
 
 export async function currentLeader(players: PlayerHandle[]): Promise<PlayerHandle> {
   for (const player of players) {
-    if (await player.page.getByText("ведущий", { exact: true }).isVisible()) return player;
+    // The score drawer also lists the leader, including during its exit animation.
+    const header = player.page.getByRole("banner");
+    if (await header.getByText("ведущий", { exact: true }).isVisible()) return player;
   }
   throw new Error("Current leader was not found");
 }

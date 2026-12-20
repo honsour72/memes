@@ -1,3 +1,4 @@
+import { Tag } from "antd";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 type RoundHeaderProps = {
@@ -30,9 +31,9 @@ const RoundTimer = ({ deadlineAt, serverTime }: { deadlineAt: string; serverTime
   const remaining = Math.max(0, Math.ceil((deadline - now - offset) / 1000));
   const expired = remaining === 0;
   return (
-    <span className={`round-timer${expired ? " round-timer-expired" : ""}`} role={expired ? "status" : "timer"} aria-label={expired ? undefined : "Осталось на раунд"}>
+    <Tag bordered={false} className={`round-timer${expired ? " round-timer-expired" : ""}`} role={expired ? "status" : "timer"} aria-label={expired ? undefined : "Осталось на раунд"}>
       {expired ? "Время вышло" : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`}
-    </span>
+    </Tag>
   );
 };
 

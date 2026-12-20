@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { ActionLink } from "./GameLayout";
 import type { MatchStateMatch } from "../../api/types";
 
 type SessionLostPanelProps = {
@@ -18,9 +18,9 @@ export const SessionLostPanel = ({ code, matchStatus }: SessionLostPanelProps) =
           ? "Можно войти в комнату заново."
           : "После начала игры занять новое место нельзя, но общий стол доступен."}
       </p>
-      <Link className="btn" to={canRejoin ? `/match/${code}` : `/match/${code}/table`}>
+      <ActionLink type="primary" to={canRejoin ? `/match/${code}` : `/match/${code}/table`}>
         {canRejoin ? "Войти заново" : "Открыть общий стол"}
-      </Link>
+      </ActionLink>
     </section>
   );
 };

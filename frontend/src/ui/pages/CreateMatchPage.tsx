@@ -1,66 +1,93 @@
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import * as api from "../../api/client";
 import * as admin from "../../api/admin";
 import { getGuestDisplayName, setGuestDisplayName } from "../../auth/guestName";
 import { setStoredPlayerSession } from "../../auth/playerSession";
-import { ThemeToggleButton } from "../components/UtilityButtons";
+import { Alert, Button, Collapse, Input, InputNumber, Select, Segmented, Space } from "antd";
+import { MinusOutlined, PlusOutlined } from "@ant-design/icons";
+import { FormPage } from "../components/GamePanels";
 
 type WinnerMode = "leader_only" | "vote_only";
 type SituationTagMode = "only_selected" | "selected_plus_all" | "any";
 
-type CounterInputProps = {
+function Counter({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
   value: number;
   min: number;
   max: number;
-  ariaLabel: string;
   onChange: (value: number) => void;
-};
-
-const CounterInput: React.FC<CounterInputProps> = ({ value, min, max, ariaLabel, onChange }) => {
-  const [draft, setDraft] = useState(String(value));
-
-  useEffect(() => {
-    setDraft(String(value));
-  }, [value]);
-
-  const commit = () => {
-    const parsed = Number.parseInt(draft, 10);
-    if (Number.isNaN(parsed)) {
-      setDraft(String(value));
-      return;
-    }
-    const next = Math.min(max, Math.max(min, parsed));
-    onChange(next);
-    setDraft(String(next));
-  };
-
+}) {
   return (
-    <input
-      type="number"
-      className="counter-value counter-input"
-      min={min}
-      max={max}
-      value={draft}
-      aria-label={ariaLabel}
-      onChange={(event) => {
-        const nextDraft = event.currentTarget.value;
-        setDraft(nextDraft);
-        const parsed = Number.parseInt(nextDraft, 10);
-        if (!Number.isNaN(parsed) && parsed >= min && parsed <= max) {
-          onChange(parsed);
-        }
-      }}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.currentTarget.blur();
-        }
-      }}
-    />
+    <div className="game-field">
+      <span>{label}</span>
+      <Space.Compact block>
+        <Button
+          aria-label={`Уменьшить — ${label}`}
+          disabled={value <= min}
+          onClick={() => onChange(value - 1)}
+          icon={<MinusOutlined />}
+        />
+        <InputNumber
+          min={min}
+          max={max}
+          precision={0}
+          inputMode="numeric"
+          aria-label={label}
+          controls={false}
+          value={value}
+          onChange={(next) => {
+            if (next !== null) onChange(next);
+          }}
+          onPressEnter={(event) => {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }}
+        />
+        <Button
+          aria-label={`Увеличить — ${label}`}
+          disabled={value >= max}
+          onClick={() => onChange(value + 1)}
+          icon={<PlusOutlined />}
+        />
+      </Space.Compact>
+    </div>
   );
-};
+}
+
+function TagPicker({
+  label,
+  tags,
+  value,
+  onChange,
+}: {
+  label: string;
+  tags: admin.Tag[];
+  value: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  return (
+    <div className="game-field">
+      <span>{label}</span>
+      <Select
+        mode="multiple"
+        aria-label={label}
+        value={value}
+        onChange={onChange}
+        allowClear
+        optionFilterProp="label"
+        placeholder="Теги не выбраны"
+        options={tags.map((t) => ({ label: t.label, value: t.id }))}
+      />
+    </div>
+  );
+}
 
 export const CreateMatchPage: React.FC = () => {
   const [displayName, setDisplayName] = useState(getGuestDisplayName);
@@ -76,16 +103,17 @@ export const CreateMatchPage: React.FC = () => {
   const [tags, setTags] = useState<admin.Tag[]>([]);
   const [memeTagIds, setMemeTagIds] = useState<string[]>([]);
   const [situationTagIds, setSituationTagIds] = useState<string[]>([]);
-  const [situationTagMode, setSituationTagMode] = useState<SituationTagMode>("only_selected");
+  const [situationTagMode, setSituationTagMode] = useState<SituationTagMode>("any");
   const [tagsInitialized, setTagsInitialized] = useState(false);
-  const [memeTagPickerOpen, setMemeTagPickerOpen] = useState(false);
-  const [situationTagPickerOpen, setSituationTagPickerOpen] = useState(false);
+  const [tagError, setTagError] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
+    let current = true;
     admin
       .listPublicTags({ filterable: true })
       .then((list) => {
+        if (!current) return;
         const defaultMemeTags = list
           .filter((t) => t.isSafeDefault && (t.appliesTo === "meme" || t.appliesTo === "both"))
           .map((t) => t.id);
@@ -95,56 +123,45 @@ export const CreateMatchPage: React.FC = () => {
         setTags(list);
         setMemeTagIds(defaultMemeTags);
         setSituationTagIds(defaultSituationTags);
-        if (defaultSituationTags.length === 0) {
-          setSituationTagMode("any");
+        if (defaultSituationTags.length > 0) {
+          setSituationTagMode("only_selected");
         }
       })
-      .catch(() => setTags([]))
-      .finally(() => setTagsInitialized(true));
+      .catch(() => {
+        if (current) setTagError(true);
+      })
+      .finally(() => {
+        if (current) setTagsInitialized(true);
+      });
+    return () => {
+      current = false;
+    };
   }, []);
-
-  const toggleMemeTag = (id: string) => {
-    setMemeTagIds((prev) =>
-      prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id],
-    );
-  };
-
-  const toggleSituationTag = (id: string) => {
-    setSituationTagIds((prev) =>
-      prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id],
-    );
-  };
 
   const pickRandomTags = () => {
     if (tags.length === 0) return;
-    const pickFor = (pool: admin.Tag[]) => {
-      const shuffled = [...pool].sort(() => Math.random() - 0.5);
-      const playableAnchor = shuffled.find((tag) => tag.slug === "work-safe") ?? shuffled.find((tag) => tag.isSafeDefault);
+    const pickFor = (pool: admin.Tag[], selected: string[]) => {
+      const explicit = pool
+        .filter((t) => t.requiresExplicitSelection && selected.includes(t.id))
+        .map((t) => t.id);
+      const shuffled = pool.filter((t) => !t.requiresExplicitSelection).sort(() => Math.random() - 0.5);
+      const playableAnchor =
+        shuffled.find((tag) => tag.slug === "work-safe") ?? shuffled.find((tag) => tag.isSafeDefault);
       const randomPool = playableAnchor ? shuffled.filter((tag) => tag.id !== playableAnchor.id) : shuffled;
-      return playableAnchor
-        ? [
-            playableAnchor.id,
-            ...randomPool.slice(0, Math.min(2, randomPool.length)).map((tag) => tag.id),
-          ]
-        : shuffled.slice(0, Math.max(1, Math.min(3, shuffled.length))).map((tag) => tag.id);
+      const random = playableAnchor ? [playableAnchor, ...randomPool.slice(0, 2)] : shuffled.slice(0, 3);
+      return [...explicit, ...random.map((tag) => tag.id)];
     };
-    setMemeTagIds(pickFor(memeTags));
-    setSituationTagIds(pickFor(situationTags));
+    setMemeTagIds(pickFor(memeTags, memeTagIds));
+    setSituationTagIds(pickFor(situationTags, situationTagIds));
   };
 
   const memeTags = tags.filter((tag) => tag.appliesTo === "meme" || tag.appliesTo === "both");
   const situationTags = tags.filter((tag) => tag.appliesTo === "situation" || tag.appliesTo === "both");
-  const selectedMemeTags = memeTags.filter((tag) => memeTagIds.includes(tag.id));
-  const selectableMemeTags = memeTags.filter((tag) => !memeTagIds.includes(tag.id));
-  const selectedSituationTags = situationTags.filter((tag) => situationTagIds.includes(tag.id));
-  const selectableSituationTags = situationTags.filter((tag) => !situationTagIds.includes(tag.id));
-  const situationModeLabels: Record<SituationTagMode, string> = {
-    only_selected: "Только выбранные по тегам",
-    selected_plus_all: "Выбранные по тегам + все",
-    any: "Любые ситуации",
-  };
+  const hasRandomTags = tags.some((tag) => !tag.requiresExplicitSelection);
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating) return;
     setError(null);
     setCreating(true);
 
@@ -153,6 +170,7 @@ export const CreateMatchPage: React.FC = () => {
       if (!organizerName) {
         throw new Error("Введите имя организатора");
       }
+      if (!tagsInitialized) return;
       if (situationTagMode === "only_selected" && situationTagIds.length === 0) {
         throw new Error("Выберите хотя бы один тег ситуации или смените режим ситуаций");
       }
@@ -188,238 +206,138 @@ export const CreateMatchPage: React.FC = () => {
     }
   };
 
-  const setPlayersClamped = (n: number) => {
-    setPlayers(Math.min(10, Math.max(2, n)));
-  };
-
-  const setCardsClamped = (n: number) => {
-    setCards(Math.min(12, Math.max(3, n)));
-  };
-
-  const setSituationsClamped = (n: number) => {
-    setSituations(Math.min(100, Math.max(5, n)));
-  };
-
-  const setPlaytimeMinutesClamped = (n: number) => {
-    setPlaytimeMinutes(Math.min(60, Math.max(3, n)));
-  };
-
   return (
-    <div className="app-shell create-page animate-fade-in">
-      <main className="app-main animate-fade-in-up animate-slow">
-        <section className="card create-card">
-          <header className="card-header">
-            <div>
-              <p className="play-kicker">Новая комната</p>
-              <h1 className="card-title">Создать игру</h1>
-            </div>
-            <div className="card-actions">
-              <Link to="/" className="btn-ghost">
-                ← На главную
-              </Link>
-              <ThemeToggleButton />
-            </div>
-          </header>
-
-          <form className="create-form" onSubmit={handleCreate} noValidate>
-            <div className="field create-name-field">
-              <label className="field-label" htmlFor="organizer-name">Имя организатора</label>
-              <input
-                id="organizer-name"
-                type="text"
-                className="field-input"
-                value={displayName}
-                onChange={(event) => setDisplayName(event.currentTarget.value)}
-                maxLength={50}
-                required
-                autoComplete="nickname"
-              />
-            </div>
-
-            <div className="create-basic-settings">
-              <div className="create-player-control">
-                <p className="field-label">Количество игроков</p>
-                <div className="create-primary-controls">
-                <button
-                  type="button"
-                  className="btn-secondary counter-button"
-                  aria-label="Уменьшить количество игроков"
-                  onClick={() => setPlayersClamped(players - 1)}
-                  disabled={players <= 2}
-                >
-                  −
-                </button>
-                <CounterInput
-                  value={players}
-                  min={2}
-                  max={10}
-                  ariaLabel="Количество игроков"
-                  onChange={setPlayersClamped}
-                />
-                <button
-                  type="button"
-                  className="btn-secondary counter-button"
-                  aria-label="Увеличить количество игроков"
-                  onClick={() => setPlayersClamped(players + 1)}
-                  disabled={players >= 10}
-                >
-                  +
-                </button>
-                </div>
-              </div>
-              <div className="create-player-control">
-                <p className="field-label">Мемов на руке</p>
-                <div className="counter-row">
-                  <button type="button" className="btn-secondary counter-button" aria-label="Уменьшить число карт" onClick={() => setCardsClamped(cards - 1)} disabled={cards <= 3}>−</button>
-                  <CounterInput value={cards} min={3} max={12} ariaLabel="Мемов на руке" onChange={setCardsClamped} />
-                  <button type="button" className="btn-secondary counter-button" aria-label="Увеличить число карт" onClick={() => setCardsClamped(cards + 1)} disabled={cards >= 12}>+</button>
-                </div>
-              </div>
-
-              <div className="field create-duration-control">
-                <span className="field-label">Продолжительность игры</span>
-                <div className="pill-row">
-                  <button type="button" className={`pill ${!usePlaytime ? "pill-active" : ""}`} onClick={() => setUsePlaytime(false)}>По ситуациям</button>
-                  <button type="button" className={`pill ${usePlaytime ? "pill-active" : ""}`} onClick={() => setUsePlaytime(true)}>По времени</button>
-                </div>
-                {!usePlaytime ? (
-                  <div className="field-inline">
-                    <div className="counter-row">
-                      <button type="button" className="btn-secondary counter-button" aria-label="Уменьшить число раундов" onClick={() => setSituationsClamped(situations - 1)} disabled={situations <= 5}>−</button>
-                      <CounterInput value={situations} min={5} max={100} ariaLabel="Количество ситуаций" onChange={setSituationsClamped} />
-                      <button type="button" className="btn-secondary counter-button" aria-label="Увеличить число раундов" onClick={() => setSituationsClamped(situations + 1)} disabled={situations >= 100}>+</button>
-                    </div>
-                    <span className="field-inline-suffix">раундов</span>
+    <FormPage title="Создать игру" wide>
+      <form className="game-form create-form" onSubmit={handleCreate} noValidate>
+        <div className="game-field">
+          <label htmlFor="organizer-name">Имя организатора</label>
+          <Input
+            id="organizer-name"
+            autoComplete="nickname"
+            value={displayName}
+            maxLength={50}
+            onChange={(event) => setDisplayName(event.target.value)}
+            required
+          />
+        </div>
+        <div className="create-basic-settings">
+          <Counter label="Количество игроков" min={2} max={10} value={players} onChange={setPlayers} />
+          <Counter label="Мемов на руке" min={3} max={12} value={cards} onChange={setCards} />
+          <div className="game-field">
+            <span>Продолжительность игры</span>
+            <Segmented
+              block
+              options={[
+                { value: "rounds", label: "По ситуациям" },
+                { value: "minutes", label: "По времени" },
+              ]}
+              value={usePlaytime ? "minutes" : "rounds"}
+              onChange={(value) => setUsePlaytime(value === "minutes")}
+            />
+          </div>
+          {usePlaytime ? (
+            <Counter
+              label="Продолжительность в минутах"
+              min={3}
+              max={60}
+              value={playtimeMinutes}
+              onChange={setPlaytimeMinutes}
+            />
+          ) : (
+            <Counter
+              label="Количество ситуаций"
+              min={5}
+              max={100}
+              value={situations}
+              onChange={setSituations}
+            />
+          )}
+        </div>
+        <Collapse
+          ghost
+          items={[
+            {
+              key: "more",
+              label: "Дополнительные настройки",
+              children: (
+                <div className="additional-settings-grid">
+                  <div className="game-field">
+                    <label htmlFor="round-time-limit">Время на раунд</label>
+                    <Select
+                      id="round-time-limit"
+                      value={roundTimeLimitSeconds}
+                      onChange={setRoundTimeLimitSeconds}
+                      options={[0, 30, 60, 90, 120, 180].map((value) => ({
+                        label: value ? `${value} секунд` : "Без таймера",
+                        value,
+                      }))}
+                    />
+                    <small>После сигнала можно продолжить играть.</small>
                   </div>
-                ) : (
-                  <div className="field-inline">
-                    <div className="counter-row">
-                      <button type="button" className="btn-secondary counter-button" aria-label="Уменьшить длительность игры" onClick={() => setPlaytimeMinutesClamped(playtimeMinutes - 1)} disabled={playtimeMinutes <= 3}>−</button>
-                      <CounterInput value={playtimeMinutes} min={3} max={60} ariaLabel="Продолжительность в минутах" onChange={setPlaytimeMinutesClamped} />
-                      <button type="button" className="btn-secondary counter-button" aria-label="Увеличить длительность игры" onClick={() => setPlaytimeMinutesClamped(playtimeMinutes + 1)} disabled={playtimeMinutes >= 60}>+</button>
-                    </div>
-                    <span className="field-inline-suffix">минут</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <details className="additional-settings-panel">
-              <summary>Дополнительные настройки</summary>
-              <div className="additional-settings-grid">
-                <div className="create-settings-col">
-                  <div className="field">
-                    <label className="field-label" htmlFor="round-time-limit">Время на раунд</label>
-                    <select id="round-time-limit" className="field-select" value={roundTimeLimitSeconds} onChange={(event) => setRoundTimeLimitSeconds(Number(event.currentTarget.value))}>
-                      <option value={0}>Без таймера</option>
-                      {[30, 60, 90, 120, 180].map((seconds) => <option key={seconds} value={seconds}>{seconds} секунд</option>)}
-                    </select>
-                    <span className="field-help">После сигнала можно продолжить играть.</span>
-                  </div>
-                  <div className="field">
-                    <label className="field-label">Как выбирается победитель</label>
-                    <div className="pill-row">
-                      <button type="button" className={`pill ${winnerMode === "leader_only" ? "pill-active" : ""}`} onClick={() => setWinnerMode("leader_only")}>Только ведущий</button>
-                      <button type="button" className={`pill ${winnerMode === "vote_only" ? "pill-active" : ""}`} onClick={() => setWinnerMode("vote_only")}>Только голосование</button>
+                  <div className="game-field">
+                    <span>Как выбирается победитель</span>
+                    <div className="game-options">
+                      {(["leader_only", "vote_only"] as const).map((mode) => (
+                        <Button
+                          key={mode}
+                          type={winnerMode === mode ? "primary" : "default"}
+                          aria-pressed={winnerMode === mode}
+                          onClick={() => setWinnerMode(mode)}
+                        >
+                          {mode === "leader_only" ? "Только ведущий" : "Только голосование"}
+                        </Button>
+                      ))}
                     </div>
                   </div>
-                </div>
-
-                <div className="create-settings-col">
-                  {tagsInitialized && tags.length > 0 && (
+                  {tags.length > 0 && (
                     <>
-                      <div className="field">
-                        <label className="field-label">Режим ситуаций</label>
-                        <div className="pill-row">
-                          {(["any", "only_selected", "selected_plus_all"] as SituationTagMode[]).map((mode) => (
-                            <button
-                              key={mode}
-                              type="button"
-                              className={`pill ${situationTagMode === mode ? "pill-active" : ""}`}
-                              onClick={() => setSituationTagMode(mode)}
-                            >
-                              {situationModeLabels[mode]}
-                            </button>
-                          ))}
-                        </div>
+                      <div className="game-field">
+                        <label htmlFor="situation-mode">Режим ситуаций</label>
+                        <Select
+                          id="situation-mode"
+                          value={situationTagMode}
+                          onChange={setSituationTagMode}
+                          options={[
+                            { value: "any", label: "Любые ситуации" },
+                            { value: "only_selected", label: "Только выбранные по тегам" },
+                            { value: "selected_plus_all", label: "Выбранные по тегам + все" },
+                          ]}
+                        />
                       </div>
-
-                      <div className="field">
-                        <label className="field-label">Теги ситуаций</label>
-                        <div className="tag-picker">
-                          <div className="selected-tags">
-                            {selectedSituationTags.length > 0
-                              ? selectedSituationTags.map((t) => (
-                                  <button key={t.id} type="button" className="pill pill-active tag-pill" onClick={() => toggleSituationTag(t.id)} title={`Убрать тег ${t.label}`}>
-                                    <span>{t.label}</span>
-                                    <span className="tag-pill-remove" aria-hidden="true">×</span>
-                                  </button>
-                                ))
-                              : <span className="muted">Теги не выбраны</span>}
-                          </div>
-                          <button type="button" className="btn-icon" aria-label="Добавить тег ситуации" onClick={() => setSituationTagPickerOpen((open) => !open)}>+</button>
-                        </div>
-                        {situationTagPickerOpen && (
-                          <select className="field-select tag-select" value="" onChange={(e) => {
-                            if (!e.target.value) return;
-                            toggleSituationTag(e.target.value);
-                            setSituationTagPickerOpen(false);
-                          }}>
-                            <option value="">Выберите тег</option>
-                            {selectableSituationTags.map((tag) => <option key={tag.id} value={tag.id}>{tag.label}</option>)}
-                          </select>
-                        )}
-                      </div>
-
-                      <div className="field">
-                        <label className="field-label">Теги мемов</label>
-                        <div className="tag-picker">
-                          <div className="selected-tags">
-                            {selectedMemeTags.length > 0
-                              ? selectedMemeTags.map((t) => (
-                                  <button key={t.id} type="button" className="pill pill-active tag-pill" onClick={() => toggleMemeTag(t.id)} title={`Убрать тег ${t.label}`}>
-                                    <span>{t.label}</span>
-                                    <span className="tag-pill-remove" aria-hidden="true">×</span>
-                                  </button>
-                                ))
-                              : <span className="muted">Теги не выбраны</span>}
-                          </div>
-                          <button type="button" className="btn-icon" aria-label="Добавить тег" onClick={() => setMemeTagPickerOpen((open) => !open)}>+</button>
-                        </div>
-                        {memeTagPickerOpen && (
-                          <select className="field-select tag-select" value="" onChange={(e) => {
-                            if (!e.target.value) return;
-                            toggleMemeTag(e.target.value);
-                            setMemeTagPickerOpen(false);
-                          }}>
-                            <option value="">Выберите тег</option>
-                            {selectableMemeTags.map((tag) => <option key={tag.id} value={tag.id}>{tag.label}</option>)}
-                          </select>
-                        )}
-                      </div>
-
-                      <div className="tag-actions">
-                        <button type="button" className="btn-secondary" onClick={pickRandomTags}>Выбрать случайные теги</button>
-                      </div>
+                      <TagPicker
+                        label="Теги ситуаций"
+                        tags={situationTags}
+                        value={situationTagIds}
+                        onChange={setSituationTagIds}
+                      />
+                      <TagPicker
+                        label="Теги мемов"
+                        tags={memeTags}
+                        value={memeTagIds}
+                        onChange={setMemeTagIds}
+                      />
+                      {hasRandomTags && <Button onClick={pickRandomTags}>Выбрать случайные теги</Button>}
                     </>
                   )}
                 </div>
-              </div>
-            </details>
-
-            <button type="submit" className="btn create-submit" disabled={creating}>
-              {creating ? "Создаём..." : "Создать игру"}
-            </button>
-
-            {error && (
-              <p className="field-help form-error" role="alert">
-                {error}
-              </p>
-            )}
-
-          </form>
-        </section>
-      </main>
-    </div>
+              ),
+            },
+          ]}
+        />
+        {tagError && (
+          <Alert type="warning" message="Не удалось загрузить теги. Доступна игра без фильтров." />
+        )}
+        {error && <Alert showIcon type="error" message={error} />}
+        <Button
+          type="primary"
+          htmlType="submit"
+          disabled={!tagsInitialized || creating}
+          loading={creating}
+          block
+        >
+          Создать игру
+        </Button>
+      </form>
+    </FormPage>
   );
 };
